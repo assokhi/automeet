@@ -149,8 +149,23 @@ def test_classify():
     assert c("", False) == "loading"
 
 
+def test_speakers():
+    import base64
+    sp, q = meetbot.Speakers(), queue.Queue()
+    loud = base64.b64encode(np.full(8192, 5000, np.int16).tobytes()).decode()
+    quiet = base64.b64encode(bytes(8192 * 2)).decode()
+    for _ in range(2):                                   # ~1 s each from two people, as audio.js sends it
+        sp.on_audio("p1", "Asha", loud)
+        sp.on_audio("p2", "Ben", quiet)
+    sp.on_audio("p1", "Asha K", loud)                    # renamed mid-call: next lines use the new name
+    sp.cut(q, force=True)
+    t0, who, audio = q.get_nowait()
+    assert who == "Asha K" and len(audio) == 3 * 8192 and q.empty()   # Ben only sent silence: nothing queued
+    assert set(sp.by_id) == {"p1", "p2"} and sp.last_audio is not None
+
+
 if __name__ == "__main__":
     for t in (test_resample, test_cut, test_clean, test_load_env, test_chunk, test_render,
-              test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_jitsi_url, test_classify):
+              test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_jitsi_url, test_classify, test_speakers):
         t()
         print("ok", t.__name__)

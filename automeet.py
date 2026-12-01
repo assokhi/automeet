@@ -117,20 +117,30 @@ def transcribe_worker(model, q, path, t_start, lang):
                 f.flush()  # written as we go: a crash loses at most one chunk
 
 
-def record(model_name, lang):
+def load_asr(model_name):
     import onnx_asr  # runs on onnxruntime (Microsoft-signed), so Windows Smart App Control allows it
-    import pyaudiowpatch as pyaudio
 
     print(f"Loading speech model '{model_name}' (first run downloads it)...")
-    model = onnx_asr.load_model(model_name)
+    return onnx_asr.load_model(model_name)
+
+
+def start_transcript(model, lang, room=None):
+    """Create meetings/<date>.md and start the Whisper worker. Feed it (t0, speaker, audio); put None to finish."""
     OUT_DIR.mkdir(exist_ok=True)
     started = datetime.now()
     path = OUT_DIR / f"{started:%Y-%m-%d_%H%M%S}.md"
-    path.write_text(f"# Meeting {started:%Y-%m-%d %H:%M}\n\n## Transcript\n\n", encoding="utf-8")
-
+    room_line = f"Room: {room}\n\n" if room else ""
+    path.write_text(f"# Meeting {started:%Y-%m-%d %H:%M}\n\n{room_line}## Transcript\n\n", encoding="utf-8")
     q = queue.Queue()
     worker = threading.Thread(target=transcribe_worker, args=(model, q, path, started.timestamp(), lang))
     worker.start()
+    return q, path, worker
+
+
+def record(model_name, lang):
+    import pyaudiowpatch as pyaudio
+
+    q, path, worker = start_transcript(load_asr(model_name), lang)
     try:
         with pyaudio.PyAudio() as p:
             sources = [Source(n, d) for n, d in find_devices(p, pyaudio).items()]
@@ -183,12 +193,19 @@ if __name__ == "__main__":
         if not args.file:
             raise SystemExit("Usage: python automeet.py join https://meet.jit.si/YourRoomName")
         try:
-            state = meetbot.join(args.file, args.name)
+            state, path = meetbot.join(args.file, args.name, args.model, args.lang)
         except ValueError as e:
             raise SystemExit(f"[error] {e}")
-        raise SystemExit(0 if state in ("left", "ended") else 1)
+        if not path:  # never got into the call: no transcript to take notes of
+            raise SystemExit(1)
 
     import notes
+    if args.command == "join":
+        try:
+            notes.write_notes(path)
+        except notes.NotesError as e:  # the transcript is already saved; notes can be rerun later
+            print(f"[notes skipped] {e}")
+        raise SystemExit(0 if state in ("left", "ended") else 1)
     if args.command == "notes":
         path = args.file or max(OUT_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, default=None)
         if not path:

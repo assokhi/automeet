@@ -3,6 +3,7 @@
 Drives the installed Google Chrome with Playwright in its own visible window and its own profile (.bot-profile/),
 so it never touches your normal browser. It joins muted, camera off, with a silent fake mic.
 """
+import base64
 import json
 import re
 import time
@@ -10,14 +11,20 @@ import urllib.parse
 import wave
 from pathlib import Path
 
-PROFILE = Path(__file__).parent / ".bot-profile"
+from automeet import Source, load_asr, start_transcript
+
+HERE = Path(__file__).parent
+PROFILE = HERE / ".bot-profile"
 BOT_NAME = "Automeet Notetaker"
 JOIN_TIMEOUT = 600        # seconds to wait for a moderator / lobby admission before giving up
 MAX_MINUTES = 180         # hard cap on time in a call
+ALONE_SECONDS = 120       # leave after being the only one in the room this long
+NO_AUDIO_WARN = 60        # warn if others are present but no audio has arrived after this long
 
-# --- Everything that depends on Jitsi's page lives here. The UI is forced to English (--lang=en-US).
+# --- Everything that depends on Jitsi's page lives here (and in audio.js). The UI is forced to English.
 JOINED_JS = "() => !!(window.APP && APP.conference && APP.conference.isJoined && APP.conference.isJoined())"
 HANGUP_JS = "() => window.APP && APP.conference && APP.conference.hangup && APP.conference.hangup(false)"
+OTHERS_JS = "() => (window.APP && APP.conference && APP.conference.listMembers) ? APP.conference.listMembers().length : -1"
 REFUSED = ("rejected by a moderator", "join request was rejected", "kicked you out", "removed from the meeting",
            "you have been kicked", "removed you from")
 WAITING_MODERATOR = ("no moderators have yet arrived", "waiting for the host")
@@ -58,6 +65,26 @@ def classify(text: str, joined: bool, url_ok: bool = True) -> str:
     return "loading"
 
 
+class Speakers:
+    """Routes PCM from audio.js to one automeet.Source per participant, so every line gets its speaker's name."""
+
+    def __init__(self):
+        self.by_id, self.last_audio = {}, None
+
+    def on_audio(self, pid, name, b64):
+        data = base64.b64decode(b64)
+        src = self.by_id.get(pid)
+        if src is None:
+            src = self.by_id[pid] = Source(name, {"maxInputChannels": 1, "defaultSampleRate": 16000})
+        src.name = name or src.name  # follow renames
+        src.callback(data, len(data) // 2, None, None)
+        self.last_audio = time.time()
+
+    def cut(self, q, force=False):
+        for s in list(self.by_id.values()):
+            s.cut(q, force=force)
+
+
 def silent_wav(path: Path) -> Path:
     """1 s of silence; Chrome loops it as the bot's fake microphone, so it can never make a sound."""
     if not path.exists():
@@ -96,20 +123,26 @@ MESSAGES = {
 }
 
 
-def join(link: str, name: str = BOT_NAME) -> str:
-    """Join the room and stay until it ends, the bot is removed, or Ctrl+C. Returns how it finished."""
+def join(link: str, name: str = BOT_NAME, model_name: str = "whisper-base", lang=None):
+    """Join the room, transcribe each participant until the meeting ends, the bot is removed, it's alone for
+    ALONE_SECONDS, or Ctrl+C. Returns (how it finished, transcript path or None if it never got in)."""
     from playwright.sync_api import sync_playwright
 
     url = jitsi_url(link, name)
     room = url.split("meet.jit.si/")[1].split("#")[0]
+    model = load_asr(model_name)  # before the browser opens: the first run downloads it
+    audio_js = (HERE / "audio.js").read_text(encoding="utf-8")
+    speakers, q, path, worker = Speakers(), None, None, None
     PROFILE.mkdir(exist_ok=True)
     args = ["--lang=en-US", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+            "--autoplay-policy=no-user-gesture-required",
             f"--use-file-for-fake-audio-capture={silent_wav(PROFILE / 'silence.wav')}"]
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(PROFILE, channel="chrome", headless=False,
                                                    locale="en-US", args=args)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        state, last, start, joined_at = "loading", None, time.time(), None
+        page.expose_function("onAudio", speakers.on_audio)
+        state, last, start, joined_at, alone_since, warned = "loading", None, time.time(), None, None, False
         try:
             print(f"Opening https://meet.jit.si/{room} as '{name}' ...")
             page.goto(url)
@@ -119,19 +152,37 @@ def join(link: str, name: str = BOT_NAME) -> str:
                     print(f"  [{state}] {MESSAGES.get(state, '')}")
                     last = state
                 if state in ("refused", "ended"):
-                    return state
+                    return state, path
+                now = time.time()
                 if state == "in_call":
-                    joined_at = joined_at or time.time()
-                    if time.time() - joined_at > MAX_MINUTES * 60:
+                    if joined_at is None:
+                        joined_at = now
+                        q, path, worker = start_transcript(model, lang, room=f"https://meet.jit.si/{room}")
+                        print(f"Transcribing to {path}")
+                    speakers.cut(q)
+                    try:
+                        page.evaluate(audio_js)  # no-op once running; restarts the tap if Jitsi reloaded the page
+                        others = page.evaluate(OTHERS_JS)
+                    except Exception:  # page navigating (e.g. kicked): the next state check will tell
+                        others = -1
+                    alone_since = (alone_since or now) if others == 0 else None
+                    if alone_since and now - alone_since > ALONE_SECONDS:
+                        print(f"Leaving: alone in the room for {ALONE_SECONDS // 60} minutes.")
+                        return "ended", path
+                    if not warned and others > 0 and speakers.last_audio is None and now - joined_at > NO_AUDIO_WARN:
+                        warned = True
+                        print("[warn] Others are in the room but no audio has reached the bot. Jitsi's page may "
+                              "have changed (see audio.js), or everyone is muted.")
+                    if now - joined_at > MAX_MINUTES * 60:
                         print(f"Leaving: {MAX_MINUTES}-minute limit reached.")
-                        return "ended"
-                elif joined_at is None and time.time() - start > JOIN_TIMEOUT:
+                        return "ended", path
+                elif joined_at is None and now - start > JOIN_TIMEOUT:
                     print(MESSAGES["timed_out"])
-                    return "timed_out"
+                    return "timed_out", path
                 page.wait_for_timeout(1000)
         except KeyboardInterrupt:
             print("\nLeaving...")
-            return "left"
+            return "left", path
         finally:
             if state not in ("refused", "ended"):
                 leave(page)
@@ -139,3 +190,8 @@ def join(link: str, name: str = BOT_NAME) -> str:
                 ctx.close()
             except Exception:
                 pass
+            if q is not None:  # transcribe what's left, then stop the worker
+                speakers.cut(q, force=True)
+                q.put(None)
+                worker.join()
+                print(f"Transcript saved: {path}")
