@@ -158,9 +158,10 @@ def test_speakers():
         sp.on_audio("p1", "Asha", loud)
         sp.on_audio("p2", "Ben", quiet)
     sp.on_audio("p1", "Asha K", loud)                    # renamed mid-call: next lines use the new name
+    sp.on_audio("p1", "Unknown", loud)                   # her last audio after Jitsi forgot her: keep the name
     sp.cut(q, force=True)
     t0, who, audio = q.get_nowait()
-    assert who == "Asha K" and len(audio) == 3 * 8192 and q.empty()   # Ben only sent silence: nothing queued
+    assert who == "Asha K" and len(audio) == 4 * 8192 and q.empty()   # Ben only sent silence: nothing queued
     assert set(sp.by_id) == {"p1", "p2"} and sp.last_audio is not None
 
 

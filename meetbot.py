@@ -76,7 +76,8 @@ class Speakers:
         src = self.by_id.get(pid)
         if src is None:
             src = self.by_id[pid] = Source(name, {"maxInputChannels": 1, "defaultSampleRate": 16000})
-        src.name = name or src.name  # follow renames
+        if name and name != "Unknown":  # follow renames, but keep the last real name after someone has left
+            src.name = name
         src.callback(data, len(data) // 2, None, None)
         self.last_audio = time.time()
 
