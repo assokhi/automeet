@@ -1,0 +1,173 @@
+"""automeet: record a meeting from your own laptop (mic + speakers), transcribe locally.
+
+No bot joins the call: it records what your mic hears ("You") and what your speakers play ("Others"),
+so it works with Zoom, Google Meet, Teams, or anything else that makes sound. Windows only (WASAPI loopback).
+
+Loopback device discovery adapted from Ecoute (MIT, (c) 2023 SevaSk): https://github.com/SevaSk/ecoute
+"""
+import argparse
+import os
+import queue
+import re
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # harmless Windows cache warning on first download
+
+RATE = 16000                       # whisper expects 16 kHz mono float32
+SILENCE_RMS = 300                  # int16 RMS below this counts as quiet. Calibration knob: raise for a noisy mic.
+MIN_CHUNK, MAX_CHUNK = 4.0, 15.0   # seconds: cut on a pause once past MIN, always cut at MAX
+PAUSE = 0.6                        # seconds of quiet that count as a pause
+OUT_DIR = Path(__file__).parent / "meetings"
+
+
+def to_mono16k(raw: bytes, channels: int, rate: int) -> np.ndarray:
+    a = np.frombuffer(raw, np.int16).astype(np.float32).reshape(-1, channels).mean(axis=1) / 32768
+    if rate == RATE or len(a) == 0:
+        return a
+    n = int(len(a) * RATE / rate)
+    # ponytail: linear resample, no anti-alias filter. Fine for speech; swap in soxr if accuracy suffers.
+    return np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a).astype(np.float32)
+
+
+def rms(raw: bytes) -> float:
+    a = np.frombuffer(raw, np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(a * a))) if len(a) else 0.0
+
+
+def clean(text: str) -> str:
+    """Drop whisper's non-speech tags like [BLANK_AUDIO] or (music)."""
+    return re.sub(r"\s+", " ", re.sub(r"\[[^\]]*\]|\([^)]*\)", "", text)).strip()
+
+
+class Source:
+    """Buffers audio from one device and cuts it into phrase-sized chunks."""
+
+    def __init__(self, name, dev):
+        self.name, self.dev = name, dev
+        self.channels, self.rate = dev["maxInputChannels"], int(dev["defaultSampleRate"])
+        self.lock = threading.Lock()
+        self.blocks, self.t0, self.t_loud, self.spoke = [], None, 0.0, False
+        self.peak = 0  # loudest sample ever seen: stays ~0 if the device is muted
+
+    def callback(self, data, frames, _time_info, _status):
+        now = time.time()
+        with self.lock:
+            if self.t0 is None:
+                self.t0 = now - frames / self.rate
+            self.blocks.append(data)
+            self.peak = max(self.peak, int(np.abs(np.frombuffer(data, np.int16).astype(np.int32)).max(initial=0)))
+            if rms(data) >= SILENCE_RMS:
+                self.t_loud, self.spoke = now, True
+        return None, 0  # 0 == paContinue
+
+    def cut(self, out: queue.Queue, force=False):
+        now = time.time()
+        with self.lock:
+            if not self.blocks:
+                return
+            dur = sum(len(b) for b in self.blocks) / (2 * self.channels * self.rate)
+            quiet = now - self.t_loud
+            # Loopback delivers no blocks while nothing plays, so "quiet for 2s" also cuts short phrases.
+            if not (force or dur >= MAX_CHUNK or (quiet >= PAUSE and dur >= MIN_CHUNK) or quiet >= 2.0):
+                return
+            raw, t0, spoke = b"".join(self.blocks), self.t0, self.spoke
+            self.blocks, self.t0, self.spoke = [], None, False
+        if spoke:  # skip chunks that were silence the whole time
+            out.put((t0, self.name, to_mono16k(raw, self.channels, self.rate)))
+
+
+def find_devices(p, pyaudio):
+    wasapi = p.get_host_api_info_by_type(pyaudio.paWASAPI)
+    speakers = p.get_device_info_by_index(wasapi["defaultOutputDevice"])
+    if not speakers["isLoopbackDevice"]:
+        speakers = next((d for d in p.get_loopback_device_info_generator() if speakers["name"] in d["name"]), None)
+    devices = {}
+    if wasapi["defaultInputDevice"] >= 0:
+        devices["You"] = p.get_device_info_by_index(wasapi["defaultInputDevice"])
+    else:
+        print("[warn] No microphone found; recording speakers only.")
+    if speakers:
+        devices["Others"] = speakers
+    else:
+        print("[warn] No loopback device for your speakers; recording mic only.")
+    if not devices:
+        raise SystemExit("No audio devices to record from.")
+    return devices
+
+
+def transcribe_worker(model, q, path, t_start, lang):
+    with path.open("a", encoding="utf-8") as f:
+        while (item := q.get()) is not None:
+            t0, who, audio = item
+            try:
+                text = clean(model.recognize(audio, sample_rate=RATE, **({"language": lang} if lang else {})))
+            except Exception as e:  # never let one bad chunk kill the meeting
+                print(f"[error] transcription failed for a {who} chunk: {e}")
+                continue
+            if text:
+                secs = int(max(0, t0 - t_start))
+                line = f"[{secs // 60:02d}:{secs % 60:02d}] **{who}:** {text}"
+                print(line)
+                f.write(line + "\n\n")
+                f.flush()  # written as we go: a crash loses at most one chunk
+
+
+def record(model_name, lang):
+    import onnx_asr  # runs on onnxruntime (Microsoft-signed), so Windows Smart App Control allows it
+    import pyaudiowpatch as pyaudio
+
+    print(f"Loading speech model '{model_name}' (first run downloads it)...")
+    model = onnx_asr.load_model(model_name)
+    OUT_DIR.mkdir(exist_ok=True)
+    started = datetime.now()
+    path = OUT_DIR / f"{started:%Y-%m-%d_%H%M%S}.md"
+    path.write_text(f"# Meeting {started:%Y-%m-%d %H:%M}\n\n## Transcript\n\n", encoding="utf-8")
+
+    q = queue.Queue()
+    worker = threading.Thread(target=transcribe_worker, args=(model, q, path, started.timestamp(), lang))
+    worker.start()
+    try:
+        with pyaudio.PyAudio() as p:
+            sources = [Source(n, d) for n, d in find_devices(p, pyaudio).items()]
+            streams = [p.open(format=pyaudio.paInt16, channels=s.channels, rate=s.rate, input=True,
+                              input_device_index=s.dev["index"], frames_per_buffer=int(s.rate * 0.1),
+                              stream_callback=s.callback) for s in sources]
+            for s in sources:
+                print(f"  {s.name:6} <- {s.dev['name']}")
+            print("Recording. Press Ctrl+C to stop.\n")
+            t_rec, checked = time.time(), False
+            try:
+                while True:
+                    time.sleep(0.1)
+                    for s in sources:
+                        s.cut(q)
+                    if not checked and time.time() - t_rec > 10:
+                        checked = True  # loopback is legitimately silent when nothing plays, so only check the mic
+                        if any(s.name == "You" and s.peak <= 2 for s in sources):
+                            print("[warn] Your mic is sending pure silence. Check the mic-mute key/LED on your "
+                                  "laptop, or Settings > System > Sound > Input.")
+            except KeyboardInterrupt:
+                print("\nStopping, finishing the last chunks...")
+            for st in streams:
+                st.stop_stream()
+                st.close()
+            for s in sources:
+                s.cut(q, force=True)
+    finally:  # always release the worker, even if a device fails to open, so we never hang
+        q.put(None)
+        worker.join()
+    print(f"Transcript saved: {path}")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="Record and transcribe a meeting from this laptop.")
+    ap.add_argument("--model", default="whisper-base",
+                    help="onnx-asr model name (default whisper-base; nemo-parakeet-tdt-0.6b-v3 = better European langs)")
+    ap.add_argument("--lang", default=None, help="language code, e.g. en or hi (default: auto-detect)")
+    args = ap.parse_args()
+    record(args.model, args.lang)
