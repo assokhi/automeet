@@ -23,6 +23,27 @@ a [Gemini key](https://aistudio.google.com/apikey) (default, best notes) or a [G
 
 ## Use
 
+### App
+
+Double-click **`Automeet.bat`**, or run `.venv\Scripts\python automeet.py app`. It opens a window (Chrome in app
+mode, its own profile in `.app-profile/`) served from `http://127.0.0.1:8765`, this laptop only. Closing the black
+console window quits the app.
+
+- **Send notetaker:** paste a meet.jit.si room link, pick the bot's name and language, and send it now or at a set
+  time ("Join at"; the app must be open then). Shows scheduled joins (cancel them here) and which notes providers
+  have a key. Start the room in your browser and log in as moderator first; admit the bot if the lobby is on.
+- **Live:** the transcript as people talk, talk time per person, warnings and the bot's log. **Stop and save** makes
+  the bot leave; it still saves the transcript and writes the notes.
+- **Meetings** (left): every meeting, newest first, searchable; a live badge on the one being recorded. A meeting
+  shows its notes as cards (summary, decisions, action items you can tick, details, open questions, highlights),
+  talk time, and the full transcript with a filter. **Generate / Regenerate notes** is off while the bot is still
+  recording that meeting.
+- **Ask:** a question about past meetings; the answer links to the meeting and moment each quote came from.
+
+One bot at a time. Bot logs go to `meetings/.bots/`, the schedule to `meetings/.schedule.json`.
+
+### Command line
+
 ```
 .venv\Scripts\python automeet.py              # start, join your meeting, Ctrl+C when it ends -> transcript + notes
 .venv\Scripts\python automeet.py --lang en    # fix the language (better than auto-detect)

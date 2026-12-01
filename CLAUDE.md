@@ -11,6 +11,7 @@ risks and decision log. After finishing work, update its Status table, phase che
 - Tests: `.venv\Scripts\python test_automeet.py` (no network, audio or browser needed). Run before every commit.
 - Setup: `python -m venv .venv` then `.venv\Scripts\pip install -r requirements.txt`
 - Local audio recorder (existing): `.venv\Scripts\python automeet.py`
+- App (UI for everything): `.venv\Scripts\python automeet.py app` (or `Automeet.bat`; `--no-window` = server only)
 
 ## Rules
 - Windows 11, PowerShell, Python 3.12 in `.venv`. Bot uses the installed Google Chrome (`channel="chrome"`).

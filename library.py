@@ -176,7 +176,8 @@ def context(meetings, budget):
     return "\n\n".join(parts)
 
 
-def ask(question, dir):
+def answer(question, dir):
+    """{"answer", "citations": [{"meeting", "time", "quote"}], "model"} from the meeting files. Raises NotesError."""
     if not (question or "").strip():
         raise notes.NotesError('no question. Usage: python automeet.py ask "what did Asha promise?"')
     meetings = load_meetings(dir)
@@ -195,9 +196,15 @@ def ask(question, dir):
             print(f"[warn] {str(e)[:200]}")
     else:
         raise notes.NotesError("every provider failed; try again later")
-    print(f"\n{reply.get('answer') or '(no answer)'}\n")
-    for c in reply.get("citations") or []:
-        if isinstance(c, dict):
-            t = f" [{c['time']}]" if c.get("time") else ""
-            print(f"- {c.get('meeting', '?')}{t} \"{c.get('quote', '')}\"")
+    cites = [{"meeting": str(c.get("meeting") or "?"), "time": str(c["time"]) if c.get("time") else None,
+              "quote": str(c.get("quote") or "")} for c in reply.get("citations") or [] if isinstance(c, dict)]
+    return {"answer": str(reply.get("answer") or ""), "citations": cites, "model": f"{provider}/{model}"}
+
+
+def ask(question, dir):
+    reply = answer(question, dir)
+    print(f"\n{reply['answer'] or '(no answer)'}\n")
+    for c in reply["citations"]:
+        t = f" [{c['time']}]" if c["time"] else ""
+        print(f"- {c['meeting']}{t} \"{c['quote']}\"")
     return reply

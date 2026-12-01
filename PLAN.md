@@ -35,6 +35,7 @@ Not in scope now: Google Meet (see history), Zoom/Teams, hosting, several meetin
 | 4 | Meeting lifecycle: auto-leave, auto-notes | not started |
 | 5 | "Impressive" layer: library page, live notes, ask-your-meetings | in progress: library page and ask done 2026-12-02 (ask not yet run on a real key) |
 | 6 | Polish: README, demo, architecture diagram | not started |
+| App | One window for everything: send/schedule the bot, live transcript, notes, ask | done 2026-12-02 (tested with a fake bot; not yet run with a real Jitsi call) |
 
 Do phases in order. Each phase ends with its **Done when** checks passing and a commit.
 
@@ -60,6 +61,9 @@ Files (keep it to these; add a file only when a phase says so):
 | `audio.js` | (Phase 3) Injected into the Jitsi page: taps each remote audio track, sends PCM + name to Python |
 | `library.py` | (Phase 5) `serve`: meeting library page on 127.0.0.1:8765; `ask`: questions answered from past meetings |
 | `notes.py` | Transcript to notes via an OpenAI-compatible chat API (stdlib `urllib`, no SDK) |
+| `app.py` | (App) `app`: local server on 127.0.0.1:8765 + JSON API; runs one bot process, schedule, notes, ask |
+| `app.html`, `app.js`, `app.css` | (App) The app's single page: vanilla JS, no framework, works offline |
+| `Automeet.bat` | (App) Double-click launcher for `automeet.py app` |
 | `test_automeet.py` | All tests: `.venv\Scripts\python test_automeet.py` (no network, audio or browser) |
 | `.env` (gitignored) / `.env.example` | API keys and provider choice |
 
@@ -193,6 +197,28 @@ overlapping speech still attributed to the right person.
    Result: whole meetings newest first up to the provider budget, notes' model fallback; tested with a fake LLM only.
 4. **Speaking-time stats** per person (free from per-participant audio).
 
+### App: one window that manages everything (done)
+`Automeet.bat` or `python automeet.py app`: Chrome `--app` window on http://127.0.0.1:8765 (own profile `.app-profile/`).
+
+- [x] `meetbot.join(stop_file=...)` / `join --stop-file F`: the bot leaves like Ctrl+C when F appears (Windows can't
+  send Ctrl+C to a child), so the transcript tail and notes are still written.
+- [x] `library.answer()` returns `{answer, citations, model}`; `ask` is the printing wrapper (CLI unchanged).
+- [x] `app.py` (stdlib): BotManager runs `automeet.py join` as a child (no console window), log in
+  `meetings/.bots/<time>.log`, state parsed from that log (`starting|waiting_moderator|lobby|in_call|leaving|done|failed`).
+  Stop = stop file; terminated only if the bot hasn't picked the file up 20 s later. Scheduler in
+  `meetings/.schedule.json` (skips if a bot runs, or if the app was closed at that time). JSON API under `/api`.
+- [x] Security: 127.0.0.1 only, Host check, strict CSP, every POST needs `X-Automeet: 1` + JSON (403 otherwise),
+  16 KB body cap, file names checked against the meeting list, key values never sent (only "set or not").
+  `/api/notes` refused (409) for the meeting a bot is still writing. UI sets meeting text with textContent only.
+- [x] UI: library sidebar with search and live badge; status pill; Send/schedule, Live (transcript, talk time, log,
+  stop), Meeting (notes cards, tickable action items, talk time, filterable transcript, regenerate notes), Ask
+  (answers with links to the cited moment). Light/dark, keyboard and screen-reader labels.
+- [x] Tests: 25 pass (CSRF, bad file names, hidden keys, log parsing, fake-bot start/stop, one bot at a time,
+  scheduler with a fake clock, 409 on live notes, `--stop-file`).
+- [x] End to end with a fake bot and made-up meetings (no Jitsi): `starting → lobby → in_call → leaving → done`,
+  exit 0, stop file consumed, live notes request 409. Checked in a browser: no console errors, no overflow at 375 px.
+- [ ] Not tried: a real Jitsi call driven from the app, `Automeet.bat` from a fresh double-click, a real Ask answer.
+
 ### Phase 6: Polish and demo
 - Rewrite README: what it is, a 30-second GIF, setup in 4 commands, the architecture diagram, limits, privacy, consent.
 - A **made-up** sample meeting in `examples/` to show the output format (never a real call).
@@ -236,6 +262,7 @@ Jitsi server would also remove the moderator-login step.
   of scope. **Switched to Jitsi Meet** (meet.jit.si), where the automated guest is accepted.
 - 2026-12-02: Transcript from **per-participant audio + local Whisper** (names from Jitsi's participant list), not
   captions: works offline, needs no server feature, and reuses `Source` + `transcribe_worker`.
+- 2026-12-02: App: stdlib server + vanilla JS UI, Chrome --app window; stop via stop-file.
 
 ## Sources
 - Jitsi, authentication on meet.jit.si: https://jitsi.org/blog/authentication-on-meet-jit-si/

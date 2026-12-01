@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Automeet</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+  <aside class="library" aria-labelledby="library-heading">
+    <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>Automeet</h1>
+    <h2 id="library-heading" class="eyebrow">Meetings</h2>
+    <label class="sr-only" for="search">Search meetings</label>
+    <input id="search" type="search" placeholder="Search titles, people, notes" autocomplete="off">
+    <nav aria-label="Meetings"><ul id="meeting-list" class="meeting-list"></ul></nav>
+    <p id="library-empty" class="empty small" hidden></p>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <nav class="tabs" aria-label="Sections">
+        <a href="#/" data-nav="home">Send notetaker</a>
+        <a href="#/live" data-nav="live">Live</a>
+        <a href="#/ask" data-nav="ask">Ask</a>
+      </nav>
+      <a id="status" class="pill" data-status="idle" href="#/live" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span><span id="status-text">No notetaker running</span>
+      </a>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <!-- Home: send or schedule the notetaker -->
+      <section id="view-home" class="view" aria-labelledby="home-heading" hidden>
+        <h2 id="home-heading" class="view-title" tabindex="-1">Send the notetaker</h2>
+        <p class="lead">It joins your Jitsi room as a guest, writes down who said what, and leaves notes when the call ends.</p>
+
+        <div class="home-grid">
+          <form id="join-form" class="card send" novalidate>
+            <h3 class="card-title">Into which room?</h3>
+            <div class="field">
+              <label for="room">Room link</label>
+              <input id="room" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+                     placeholder="https://meet.jit.si/OurFridayCall" required aria-describedby="room-hint">
+              <p id="room-hint" class="hint">A meet.jit.si link or just the room name.</p>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="bot-name">Bot name</label>
+                <input id="bot-name" name="name" type="text" maxlength="50" value="Automeet Notetaker" required>
+              </div>
+              <div class="field">
+                <label for="lang">Language</label>
+                <select id="lang" name="lang">
+                  <option value="">Auto-detect</option>
+                  <option value="en">English</option>
+                  <option value="hi">Hindi</option>
+                  <option value="es">Spanish</option>
+                  <option value="fr">French</option>
+                  <option value="de">German</option>
+                  <option value="pt">Portuguese</option>
+                  <option value="ja">Japanese</option>
+                  <option value="zh">Chinese</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="join-at">Join at <span class="optional">optional</span></label>
+              <input id="join-at" name="at" type="datetime-local" aria-describedby="join-at-hint">
+              <p id="join-at-hint" class="hint">Leave empty to send it now. The app must be open at that time.</p>
+            </div>
+            <p id="join-error" class="error" role="alert"></p>
+            <button id="join-button" class="primary" type="submit">Send notetaker now</button>
+          </form>
+
+          <div class="side-stack">
+            <section class="card" aria-labelledby="schedule-heading">
+              <h3 id="schedule-heading" class="card-title">Scheduled</h3>
+              <ul id="schedule-list" class="schedule"></ul>
+              <p id="schedule-empty" class="empty small">Nothing scheduled. Pick a "Join at" time to send the notetaker later.</p>
+            </section>
+            <section class="card" aria-labelledby="keys-heading">
+              <h3 id="keys-heading" class="card-title">Notes providers</h3>
+              <ul id="key-list" class="keys"></ul>
+              <p id="keys-hint" class="hint">Add a free key to <code>.env</code> in the automeet folder, then restart the app.
+                Transcripts work without one; notes and Ask need one.</p>
+            </section>
+          </div>
+        </div>
+
+        <section class="how" aria-labelledby="how-heading">
+          <h3 id="how-heading" class="eyebrow">How it works</h3>
+          <ol>
+            <li><strong>Open the room</strong> on meet.jit.si in your browser and log in as moderator.</li>
+            <li><strong>Send the notetaker</strong> here with the room link.</li>
+            <li><strong>Admit it</strong> if the room's lobby is on. It joins muted, camera off.</li>
+            <li><strong>Notes appear</strong> in Meetings when it leaves.</li>
+          </ol>
+        </section>
+      </section>
+
+      <!-- Live meeting -->
+      <section id="view-live" class="view" aria-labelledby="live-heading" hidden>
+        <div class="view-head">
+          <div>
+            <p class="eyebrow" id="live-eyebrow">Live meeting</p>
+            <h2 id="live-heading" class="view-title" tabindex="-1">No notetaker in a meeting</h2>
+            <p id="live-message" class="lead"></p>
+          </div>
+          <button id="stop-button" class="danger" type="button" hidden>Stop and save</button>
+        </div>
+        <div id="live-empty" class="empty-state">
+          <p>Send the notetaker into a room and its transcript shows up here as people talk.</p>
+          <a class="button primary" href="#/">Send notetaker</a>
+        </div>
+        <div id="live-body" class="split" hidden>
+          <div class="pad-wrap">
+            <ol id="live-transcript" class="steno" aria-label="Live transcript"></ol>
+            <button id="jump-latest" class="jump" type="button" hidden>Jump to latest</button>
+          </div>
+          <div class="side-stack">
+            <section class="card" aria-labelledby="live-talk-heading">
+              <h3 id="live-talk-heading" class="card-title">Talk time</h3>
+              <ul id="live-talk" class="talk"></ul>
+            </section>
+            <section id="live-warnings" class="card warn" aria-labelledby="live-warn-heading" hidden>
+              <h3 id="live-warn-heading" class="card-title">Warnings</h3>
+              <ul id="live-warn-list" class="plain"></ul>
+            </section>
+            <details class="card log">
+              <summary>Bot log</summary>
+              <pre id="live-log"></pre>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- One meeting -->
+      <section id="view-meeting" class="view" aria-labelledby="meeting-heading" hidden>
+        <div class="view-head">
+          <div>
+            <p class="eyebrow" id="meeting-date"></p>
+            <h2 id="meeting-heading" class="view-title" tabindex="-1"></h2>
+            <p id="meeting-people" class="lead"></p>
+          </div>
+          <div class="head-actions">
+            <button id="notes-button" class="secondary" type="button" aria-describedby="notes-status">Generate notes</button>
+            <p id="notes-status" class="hint" aria-live="polite"></p>
+          </div>
+        </div>
+        <div id="meeting-notes" class="notes"></div>
+        <div class="split">
+          <section class="transcript-section" aria-labelledby="transcript-heading">
+            <div class="section-head">
+              <h3 id="transcript-heading" class="card-title">Transcript</h3>
+              <label class="sr-only" for="filter">Filter transcript</label>
+              <input id="filter" type="search" placeholder="Filter by word or speaker" autocomplete="off">
+            </div>
+            <ol id="meeting-transcript" class="steno" aria-label="Transcript"></ol>
+            <p id="transcript-empty" class="empty small" hidden></p>
+          </section>
+          <section class="card talk-card" aria-labelledby="talk-heading">
+            <h3 id="talk-heading" class="card-title">Talk time</h3>
+            <ul id="meeting-talk" class="talk"></ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- Ask -->
+      <section id="view-ask" class="view" aria-labelledby="ask-heading" hidden>
+        <h2 id="ask-heading" class="view-title" tabindex="-1">Ask your meetings</h2>
+        <p class="lead">Answers come only from your saved meetings, with the moment each one was said.</p>
+        <form id="ask-form" class="card ask" novalidate>
+          <label for="question">Question</label>
+          <textarea id="question" rows="3" maxlength="1000" placeholder="What did Asha promise to do before Friday?"></textarea>
+          <p id="ask-error" class="error" role="alert"></p>
+          <button id="ask-button" class="primary" type="submit">Ask</button>
+        </form>
+        <section id="answer" class="answer" aria-live="polite" hidden>
+          <h3 class="eyebrow">Answer</h3>
+          <p id="answer-text" class="answer-text"></p>
+          <ul id="citations" class="citations"></ul>
+          <p id="answer-model" class="hint"></p>
+        </section>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

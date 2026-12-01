@@ -175,12 +175,13 @@ def record(model_name, lang):
     return path
 
 
-if __name__ == "__main__":
+def cli():
     ap = argparse.ArgumentParser(description="Record, transcribe and take AI notes of a meeting on this laptop.")
-    ap.add_argument("command", nargs="?", default="record", choices=["record", "notes", "join", "serve", "ask"],
+    ap.add_argument("command", nargs="?", default="record", choices=["record", "notes", "join", "serve", "ask", "app"],
                     help="record: record mic+speakers, then write notes (default). notes: (re)write notes for a file. "
                          "join: send the notetaker bot into a Jitsi room (meet.jit.si). "
-                         "serve: browse meetings at http://127.0.0.1:8765. ask: ask a question about past meetings")
+                         "serve: browse meetings at http://127.0.0.1:8765. ask: ask a question about past meetings. "
+                         "app: the automeet app window (send the bot, live transcript, notes, ask)")
     ap.add_argument("file", nargs="?", help="for 'notes': meeting file (default: newest in meetings/). "
                                             "for 'join': the room link, e.g. https://meet.jit.si/OurFridayCall. "
                                             "for 'ask': the question, in quotes")
@@ -188,7 +189,21 @@ if __name__ == "__main__":
     ap.add_argument("--model", default="whisper-base",
                     help="onnx-asr model name (default whisper-base; nemo-parakeet-tdt-0.6b-v3 = better European langs)")
     ap.add_argument("--lang", default=None, help="language code, e.g. en or hi (default: auto-detect)")
-    args = ap.parse_args()
+    ap.add_argument("--stop-file", help="for 'join': leave the call (like Ctrl+C) when this file appears")
+    ap.add_argument("--no-window", action="store_true", help="for 'app': only start the server, open no window")
+    return ap
+
+
+if __name__ == "__main__":
+    args = cli().parse_args()
+
+    if args.command == "app":
+        import app
+        try:
+            app.run(OUT_DIR, window=not args.no_window)
+        except OSError as e:  # port 8765 already in use: the app is probably open already
+            raise SystemExit(f"[error] {e}")
+        raise SystemExit(0)
 
     if args.command in ("serve", "ask"):
         import library
@@ -203,7 +218,7 @@ if __name__ == "__main__":
         if not args.file:
             raise SystemExit("Usage: python automeet.py join https://meet.jit.si/YourRoomName")
         try:
-            state, path = meetbot.join(args.file, args.name, args.model, args.lang)
+            state, path = meetbot.join(args.file, args.name, args.model, args.lang, args.stop_file)
         except ValueError as e:
             raise SystemExit(f"[error] {e}")
         if not path:  # never got into the call: no transcript to take notes of

@@ -5,4 +5,5 @@ __pycache__/
 meetings/
 .env
 .bot-profile/
+.app-profile/
 .claude/worktrees/

@@ -1,16 +1,20 @@
 """Run: python test_automeet.py  (no audio hardware, network or browser needed)"""
 import contextlib
 import io
+import json
 import os
 import queue
+import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 import numpy as np
 
+import app
 import automeet as am
 import library
 import meetbot
@@ -277,10 +281,217 @@ def test_ask():
             assert "no meetings" in str(e)
 
 
+# --- app.py. A fake bot: says it's in the call, then waits for the stop file like meetbot.join does.
+FAKE_BOT = """import os, sys, time
+print('  [loading] ')
+print('  [in_call] In the call.')
+print('Transcribing to ' + os.path.join('meetings', '2026-12-02_100000.md'))
+print('[00:01] **Asha:** hello')
+end = time.time() + 30
+while not os.path.exists(sys.argv[1]) and time.time() < end:
+    time.sleep(0.05)
+os.remove(sys.argv[1])
+print('Leaving: stopped from the app.')
+"""
+
+
+def fake_command(url, name, lang, stop_file):
+    return [sys.executable, "-u", "-c", FAKE_BOT, str(stop_file)]
+
+
+def wait_for(cond, secs=20):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return
+        time.sleep(0.05)
+    raise AssertionError("timed out")
+
+
+GOOD = {"X-Automeet": "1", "Content-Type": "application/json"}
+
+
+def call(port, path, body=None, headers=GOOD):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers if data else {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+@contextlib.contextmanager
+def app_server(d):
+    srv = app.make_server(d, port=0, command=fake_command)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        yield srv, srv.server_address[1]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_app_csrf():
+    with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
+        assert call(port, "/api/stop", {}, {"Content-Type": "application/json"})[0] == 403            # no header
+        assert call(port, "/api/stop", {}, {"X-Automeet": "1", "Content-Type": "text/plain"})[0] == 403
+        assert call(port, "/api/stop", {}, {**GOOD, "Host": "evil.example"})[0] == 403          # DNS rebinding
+        assert call(port, "/api/stop", {})[0] == 409                                              # allowed; no bot
+        status, body = call(port, "/api/join", {"url": "https://evil.com/x", "name": "Bot", "lang": ""})
+        assert status == 400 and "meet.jit.si" in body
+        assert call(port, "/api/join", {"url": "room1", "name": "Bot", "lang": "en; rm"})[0] == 400
+
+
+def test_app_bad_files():
+    with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
+        for bad in ("notes.md", "..%2Fx.md", "../x.md", "2099-01-01_000000.md", f"{A}%00", ""):
+            assert call(port, f"/api/meeting/{bad}")[0] == 404, bad
+            assert call(port, "/api/notes", {"file": bad})[0] == 404, bad
+        status, body = call(port, f"/api/meeting/{A}")
+        m = json.loads(body)
+        assert status == 200 and m["title"] == "Picnic plan" and not m["live"]
+        assert m["transcript"][0] == {"t": "00:02", "speaker": "Ben", "text": "shall we go Saturday?"}
+        assert m["talk"][0]["speaker"] == "Asha" and abs(sum(t["share"] for t in m["talk"]) - 1) < 0.01
+        sections = {s["name"]: s["items"] for s in m["notes"]["sections"]}
+        assert sections["Action items"][0] == "**Asha:** book the park (due: Friday)"
+        assert sections["Open questions"] == [] and m["notes"]["by"].startswith("AI notes by test/fake")
+        status, page = call(port, "/")
+        assert status == 200 and 'lang="en"' in page and '<script src="/app.js"' in page
+
+
+def test_app_hides_key_values():
+    secret = "fake-key-9f3a7c1e5d"
+    old = os.environ.get("GEMINI_API_KEY")
+    os.environ["GEMINI_API_KEY"] = secret
+    try:
+        with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
+            status, body = call(port, "/api/state")
+        assert status == 200 and secret not in body and json.loads(body)["keys"]["gemini"] is True
+    finally:
+        os.environ.pop("GEMINI_API_KEY") if old is None else os.environ.update(GEMINI_API_KEY=old)
+
+
+def test_bot_log_parsing():
+    st = app.new_state(status="starting")
+    seen = []
+    for line in ["Loading speech model 'whisper-base' (first run downloads it)...", "  [loading] ",
+                 "  [waiting_moderator] Waiting for the host: open the room...", "  [lobby] In the lobby: admit...",
+                 "  [in_call] In the call. Press Ctrl+C to make the bot leave.",
+                 r"Transcribing to D:\x\meetings\2026-12-02_100000.md", "[00:03] **Asha:** [warn] made-up line",
+                 "[warn] Others are in the room but no audio has reached the bot.", "  [ended] The meeting ended.",
+                 r"Transcript saved: D:\x\meetings\2026-12-02_100000.md", "[notes skipped] no API key set"]:
+        app.apply(st, line)
+        seen.append(st["status"])
+    assert seen == ["starting", "starting", "waiting_moderator", "lobby"] + ["in_call"] * 4 + ["leaving"] * 3
+    assert st["transcript"] == "2026-12-02_100000.md" and st["message"] == "The meeting ended."
+    assert st["warnings"] == ["[warn] Others are in the room but no audio has reached the bot.",
+                              "[notes skipped] no API key set"]                       # not the transcript line
+    app.apply(st, "Transcribing to C:\\evil\\..\\notes.md")
+    assert st["transcript"] == "2026-12-02_100000.md"                                 # odd names ignored
+    app.finish(st, 0)
+    assert st["status"] == "done" and st["exit_code"] == 0
+    st = app.new_state(status="starting")
+    for line in ["  [in_call] x", "  [refused] removed", "Leaving: should not matter"]:
+        app.apply(st, line)
+    app.finish(st, 1)
+    assert st["status"] == "failed" and len(st["log"]) == 3
+    st = app.new_state(log=[str(i) for i in range(50)])
+    app.apply(st, "new")
+    assert len(st["log"]) == 50 and st["log"][-1] == "new"
+
+
+def test_bot_start_stop():
+    with tempfile.TemporaryDirectory() as d:
+        bots = app.BotManager(d, command=fake_command)
+        assert not bots.stop()                                                        # nothing to stop
+        bots.start("https://meet.jit.si/Our_Call-7", "Automeet Notetaker", "en")
+        try:
+            bots.start("room2", "Bot")
+            raise AssertionError("started a second bot")
+        except app.Busy:
+            pass
+        wait_for(lambda: bots.state()["status"] == "in_call")
+        st = bots.state()
+        assert st["url"] == "https://meet.jit.si/Our_Call-7" and st["transcript"] == "2026-12-02_100000.md"
+        assert bots.live_file() == "2026-12-02_100000.md"
+        stop_file = bots.stop_file
+        assert bots.stop() and stop_file.exists() and bots.state()["status"] == "leaving"
+        wait_for(lambda: bots.state()["status"] == "done")
+        st = bots.state()
+        assert st["exit_code"] == 0 and not stop_file.exists() and bots.live_file() is None
+        assert st["log"][-1] == "Leaving: stopped from the app." and st["message"] == st["log"][-1]
+        assert len(list((Path(d) / ".bots").glob("*.log"))) == 1
+
+
+class FakeBots:
+    def __init__(self):
+        self.started, self.busy = [], False
+
+    def start(self, url, name, lang=""):
+        if self.busy:
+            raise app.Busy("busy")
+        self.started.append((url, name, lang))
+
+
+def test_scheduler():
+    now = [1_800_000_000.0]
+    with tempfile.TemporaryDirectory() as d:
+        path, bots = Path(d) / ".schedule.json", FakeBots()
+        s = app.Scheduler(path, bots, clock=lambda: now[0])
+        a = s.add("meet.jit.si/Friday_Call", "Bot", "hi", now[0] + 60)
+        b = s.add("room22", "Bot", "", now[0] + 120)
+        c = s.add("room33", "Bot", "", now[0] + 180)
+        for bad in (("https://evil.com/x", "Bot", "", now[0] + 60), ("room1", "Bot", "", now[0] - 3600)):
+            try:
+                s.add(*bad)
+                raise AssertionError(f"scheduled {bad}")
+            except ValueError:
+                pass
+        s.tick()
+        assert bots.started == []
+        now[0] += 61
+        s.tick()
+        assert bots.started == [("https://meet.jit.si/Friday_Call", "Bot", "hi")]
+        bots.busy, now[0] = True, now[0] + 60
+        s.tick()                                                                    # b is due but a bot is running
+        assert s.cancel(c["id"]) and not s.cancel(c["id"]) and not s.cancel(a["id"])  # only pending jobs cancel
+        jobs = {j["id"]: j for j in app.Scheduler(path, bots).list()}               # reloaded from disk
+        assert jobs[a["id"]]["status"] == "started" and c["id"] not in jobs
+        assert jobs[b["id"]]["status"] == "skipped" and "already running" in jobs[b["id"]]["reason"]
+        late = s.add("room44", "Bot", "", now[0])
+        now[0] += app.LATE + 1                                                      # app was closed at that time
+        bots.busy = False
+        s.tick()
+        assert len(bots.started) == 1 and "not running" in {j["id"]: j for j in s.list()}[late["id"]]["reason"]
+
+
+def test_notes_refused_while_live():
+    with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
+        srv.bots.st = app.new_state(status="in_call", transcript=A)               # a bot is writing A
+        status, body = call(port, "/api/notes", {"file": A})
+        assert status == 409 and "still writing" in body and srv.notes_job == {}
+        assert json.loads(call(port, f"/api/meeting/{A}")[1])["live"] is True
+        state = json.loads(call(port, "/api/state")[1])
+        assert [m["file"] for m in state["meetings"] if m["live"]] == [A]
+
+
+def test_stop_file():
+    args = am.cli().parse_args(["join", "room1", "--stop-file", "x.stop", "--lang", "en"])
+    assert args.stop_file == "x.stop" and args.lang == "en" and am.cli().parse_args(["app"]).command == "app"
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "bot.stop"
+        assert not meetbot.stop_requested(None) and not meetbot.stop_requested(f)
+        f.touch()
+        assert meetbot.stop_requested(f) and not f.exists() and not meetbot.stop_requested(f)
+
+
 if __name__ == "__main__":
     for t in (test_resample, test_cut, test_clean, test_load_env, test_chunk, test_render,
               test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_jitsi_url, test_classify,
               test_speakers, test_load_meetings, test_library_html, test_library_rejects_bad_paths,
-              test_library_server, test_ask):
+              test_library_server, test_ask, test_app_csrf, test_app_bad_files, test_app_hides_key_values,
+              test_bot_log_parsing, test_bot_start_stop, test_scheduler, test_notes_refused_while_live,
+              test_stop_file):
         t()
         print("ok", t.__name__)

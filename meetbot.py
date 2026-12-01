@@ -124,9 +124,17 @@ MESSAGES = {
 }
 
 
-def join(link: str, name: str = BOT_NAME, model_name: str = "whisper-base", lang=None):
+def stop_requested(stop_file) -> bool:
+    """The app asks the bot to leave by creating this file (Windows can't send Ctrl+C to a child reliably)."""
+    if not stop_file or not Path(stop_file).exists():
+        return False
+    Path(stop_file).unlink(missing_ok=True)
+    return True
+
+
+def join(link: str, name: str = BOT_NAME, model_name: str = "whisper-base", lang=None, stop_file=None):
     """Join the room, transcribe each participant until the meeting ends, the bot is removed, it's alone for
-    ALONE_SECONDS, or Ctrl+C. Returns (how it finished, transcript path or None if it never got in)."""
+    ALONE_SECONDS, Ctrl+C, or stop_file appears. Returns (how it finished, transcript path or None if it never got in)."""
     from playwright.sync_api import sync_playwright
 
     url = jitsi_url(link, name)
@@ -148,6 +156,9 @@ def join(link: str, name: str = BOT_NAME, model_name: str = "whisper-base", lang
             print(f"Opening https://meet.jit.si/{room} as '{name}' ...")
             page.goto(url)
             while True:
+                if stop_requested(stop_file):
+                    print("Leaving: stopped from the app.")
+                    return "left", path
                 state = state_of(page, room)
                 if state != last:
                     print(f"  [{state}] {MESSAGES.get(state, '')}")
