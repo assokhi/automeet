@@ -48,10 +48,17 @@ FAKE_REPLY = ('```json\n{"title": "Picnic plan", "summary": "They planned a picn
 def with_fake_chat(replies, budget=10_000):
     """Point notes at a fake 'test' provider whose chat() returns replies in order and records prompts."""
     sent = []
-    notes.PROVIDERS["test"] = {"key": "TEST_KEY", "model": "fake", "budget": budget, "extra": {}}
+    notes.PROVIDERS["test"] = {"key": "TEST_KEY", "models": ["busy", "fake"], "budget": budget, "extra": {}}
     os.environ.update(TEST_KEY="x", NOTES_PROVIDER="test")
     it = iter(replies)
-    notes.chat = lambda provider, messages: (sent.append(messages[-1]["content"]), next(it))[1]
+
+    def fake_chat(provider, model, messages):
+        if model == "busy":  # first model is always overloaded: write_notes must fall back to the next
+            raise notes.NotesError("HTTP 503: high demand")
+        sent.append(messages[-1]["content"])
+        return next(it)
+
+    notes.chat = fake_chat
     return sent
 
 
@@ -83,13 +90,13 @@ def test_render():
 
 def test_bad_json_retries_once():
     sent = with_fake_chat(["sorry, here you go:", FAKE_REPLY])
-    assert notes.make_notes(FAKE_TRANSCRIPT, "test")["title"] == "Picnic plan"
+    assert notes.make_notes(FAKE_TRANSCRIPT, "test", "fake")["title"] == "Picnic plan"
     assert "not valid JSON" in sent[1]
 
 
 def test_map_reduce():
     sent = with_fake_chat([FAKE_REPLY] * 10, budget=100)
-    notes.make_notes(FAKE_TRANSCRIPT, "test")
+    notes.make_notes(FAKE_TRANSCRIPT, "test", "fake")
     n = len(notes.chunk(FAKE_TRANSCRIPT.splitlines(), 100))
     assert n > 1 and len(sent) == n + 1 and sent[0].startswith(f"(Part 1 of {n}")
     assert '"Picnic plan"' in sent[-1]                                       # merge call gets the part notes
@@ -104,6 +111,7 @@ def test_write_notes_twice():
         notes.write_notes(f)                                                 # rerun replaces, never stacks
         out = f.read_text(encoding="utf-8")
         assert out.startswith("# Meeting") and out.count("## Notes") == 1 and "Picnic v2" in out
+        assert "test/fake" in out                                            # fell back past the busy model
         assert out.index("## Notes") < out.index("## Transcript") and out.endswith(FAKE_TRANSCRIPT + "\n\n")
 
 

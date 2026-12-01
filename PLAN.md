@@ -27,7 +27,7 @@ Not in scope now: Zoom/Teams, hosting, multiple simultaneous meetings, a public 
 | Phase | What | Status |
 |---|---|---|
 | 0 | Foundation: git, .gitignore, PLAN.md, CLAUDE.md | done 2026-12-02 |
-| 1 | Notes engine (LLM notes from any transcript) | code + tests done 2026-12-02; live check waits for a real API key |
+| 1 | Notes engine (LLM notes from any transcript) | done 2026-12-02 (live-tested on Gemini) |
 | 2 | Meet bot joins as guest (spike) | not started |
 | 3 | Live caption transcript with speaker names | not started |
 | 4 | Meeting lifecycle: auto-leave, auto-notes | not started |
@@ -146,9 +146,15 @@ Progress (2026-12-02):
   is right), Groq answers 401 "Invalid API Key". Both give a clear "check your key" message.
 - [x] Default models: `gemini-3.8-flash` (stable per Google's model list), `openai/gpt-oss-120b` (Groq),
   `openai/gpt-oss-120b:free` (OpenRouter). Override with `GEMINI_MODEL=` etc. in `.env`.
-- [ ] **Waiting on me:** put a real Gemini and/or Groq key in `.env`, then run `python automeet.py notes <file>`
-  on a made-up or real transcript and judge the notes. Invalid JSON is retried once, then it fails cleanly
-  (no plain-text fallback: the transcript is always kept and `notes` can be rerun).
+- [x] Live test with a real Gemini key on a made-up 2-minute friends' call (Goa trip): dates, prices, link, budget,
+  next meeting, 4 action items with correct owners and due date, open questions. Nothing invented. Missed one
+  implied task (Kabir to recalculate each person's share), so the lite model is slightly less thorough.
+- [x] Found live: `gemini-3.8-flash` often returns HTTP 503 "high demand" on the free tier. Fix: each provider has a
+  model list (Gemini: `gemini-3.8-flash` then `gemini-3.5-flash-lite`; Groq: `gpt-oss-120b` then `gpt-oss-20b`),
+  3 tries (~15 s) per model, then the next model. Live result: fell back after ~15 s, notes done in 31 s.
+- Invalid JSON is retried once, then that model fails and the next is tried. No plain-text fallback: the
+  transcript is always kept and `notes` can be rerun.
+- Groq key not added yet, so Groq's split-into-parts path is only covered by tests, not live.
 
 ### Phase 2: Bot joins as a guest (spike)
 Goal: `python automeet.py join <url>` puts "Automeet Notetaker" into my Meet and keeps it there until Ctrl+C.
@@ -258,6 +264,8 @@ Chrome + Xvfb (virtual display), run on a small paid VM or a free-credit cloud, 
 - 2026-12-02: Playwright with installed Chrome (`channel="chrome"`), headed; no browser download.
 - 2026-12-02: Notes go **above** the transcript in the same file (read notes first); rerun replaces them, written
   atomically. If the chosen provider fails, the next one with a key is tried automatically.
+- 2026-12-02: Model fallback inside each provider (best model, then a lighter one), because the free tier's
+  best Gemini model is often overloaded. `GEMINI_MODEL=a,b` in `.env` overrides the list.
 
 ## Sources
 - Recall.ai, How to build a Google Meet bot from scratch: https://www.recall.ai/blog/how-i-built-an-in-house-google-meet-bot

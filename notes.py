@@ -16,15 +16,16 @@ ENV_FILE = Path(__file__).parent / ".env"
 
 # budget = most transcript tokens sent in one request (estimated as chars / 4).
 # Groq's free tier allows ~8k tokens/minute *including* the reply, so its parts stay small.
+# models: tried in order; the free tier's best model is often overloaded (HTTP 503), the lighter one rarely.
 PROVIDERS = {
     "gemini": {"url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-               "key": "GEMINI_API_KEY", "model": "gemini-3.8-flash", "budget": 200_000,
-               "extra": {"reasoning_effort": "low"}},
+               "key": "GEMINI_API_KEY", "models": ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+               "budget": 200_000, "extra": {"reasoning_effort": "low"}},
     "groq": {"url": "https://api.groq.com/openai/v1/chat/completions",
-             "key": "GROQ_API_KEY", "model": "openai/gpt-oss-120b", "budget": 3_500,
+             "key": "GROQ_API_KEY", "models": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"], "budget": 3_500,
              "extra": {"reasoning_effort": "low", "max_tokens": 3_000}},
     "openrouter": {"url": "https://openrouter.ai/api/v1/chat/completions",
-                   "key": "OPENROUTER_API_KEY", "model": "openai/gpt-oss-120b:free", "budget": 20_000,
+                   "key": "OPENROUTER_API_KEY", "models": ["openai/gpt-oss-120b:free"], "budget": 20_000,
                    "extra": {}},
 }
 
@@ -63,30 +64,31 @@ def load_env(path=ENV_FILE):
             os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
 
 
-def model_of(provider):
-    return os.environ.get(f"{provider.upper()}_MODEL") or PROVIDERS[provider]["model"]
-
-
-def providers_to_try():
+def candidates():
+    """(provider, model) pairs to try in order: the chosen provider first, then any other with a key."""
     chosen = os.environ.get("NOTES_PROVIDER") or "gemini"
     if chosen not in PROVIDERS:
         raise NotesError(f"NOTES_PROVIDER={chosen!r} is not one of: {', '.join(PROVIDERS)}")
-    order = [chosen] + [p for p in PROVIDERS if p != chosen]
-    usable = [p for p in order if os.environ.get(PROVIDERS[p]["key"])]
-    if not usable:
+    pairs = []
+    for p in [chosen] + [p for p in PROVIDERS if p != chosen]:
+        if os.environ.get(PROVIDERS[p]["key"]):
+            override = os.environ.get(f"{p.upper()}_MODEL")  # e.g. GEMINI_MODEL=a,b
+            pairs += [(p, m.strip()) for m in (override.split(",") if override else PROVIDERS[p]["models"])]
+    if not pairs:
         raise NotesError("no API key set: copy .env.example to .env and add a free key (see README)")
-    return usable
+    return pairs
 
 
-def chat(provider, messages):
+def chat(provider, model, messages):
     """One chat request; retries rate limits and server errors. Returns the reply text."""
     p = PROVIDERS[provider]
-    body = {"model": model_of(provider), "messages": messages,
+    body = {"model": model, "messages": messages,
             "response_format": {"type": "json_object"}, **p["extra"]}
     req = urllib.request.Request(p["url"], json.dumps(body).encode(), {
         "Authorization": f"Bearer {os.environ[p['key']]}", "Content-Type": "application/json",
         "User-Agent": "automeet"})
-    for attempt in range(5):
+    tries = 3  # ~15 s of retries, then the next model takes over
+    for attempt in range(tries):
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
                 data = json.load(r)
@@ -98,14 +100,14 @@ def chat(provider, messages):
             detail = e.read().decode(errors="replace")[:300]
             if e.code in (401, 403) or "API key" in detail:  # Gemini says 400 for a bad key
                 raise NotesError(f"{provider}: key rejected (HTTP {e.code}); check {p['key']} in .env. {detail}") from None
-            if (e.code != 429 and e.code < 500) or attempt == 4:
+            if (e.code != 429 and e.code < 500) or attempt == tries - 1:
                 raise NotesError(f"{provider}: HTTP {e.code}: {detail}") from None
             try:
                 wait = float(e.headers.get("retry-after", ""))
             except ValueError:
                 wait = 5 * 2 ** attempt
         except (urllib.error.URLError, TimeoutError) as e:
-            if attempt == 4:
+            if attempt == tries - 1:
                 raise NotesError(f"{provider}: network error: {e}") from None
             wait = 5 * 2 ** attempt
         wait = min(wait, 90)
@@ -123,10 +125,10 @@ def parse_json(text):
     return data
 
 
-def ask_json(provider, system, user):
+def ask_json(provider, model, system, user):
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     for _ in range(2):
-        text = chat(provider, msgs)
+        text = chat(provider, model, msgs)
         try:
             return parse_json(text)
         except ValueError:
@@ -150,16 +152,16 @@ def chunk(lines, budget):
     return parts
 
 
-def make_notes(transcript, provider):
+def make_notes(transcript, provider, model):
     parts = chunk([ln for ln in transcript.splitlines() if ln.strip()], PROVIDERS[provider]["budget"])
     if len(parts) == 1:
-        return ask_json(provider, SYSTEM, parts[0])
+        return ask_json(provider, model, SYSTEM, parts[0])
     notes = []
     for i, part in enumerate(parts, 1):
         print(f"  part {i}/{len(parts)}...")
-        notes.append(ask_json(provider, SYSTEM, f"(Part {i} of {len(parts)} of one meeting)\n\n{part}"))
+        notes.append(ask_json(provider, model, SYSTEM, f"(Part {i} of {len(parts)} of one meeting)\n\n{part}"))
     # ponytail: the merge request itself isn't split; fine up to ~3 h of talk on Groq. Merge pairwise if needed.
-    return ask_json(provider, MERGE, json.dumps(notes, ensure_ascii=False))
+    return ask_json(provider, model, MERGE, json.dumps(notes, ensure_ascii=False))
 
 
 def render(n, label):
@@ -202,16 +204,16 @@ def write_notes(path):
     if not body.strip():
         raise NotesError(f"{path.name} has no transcript lines yet")
     head = head.split("## Notes")[0].rstrip()  # drop notes from an earlier run
-    for provider in providers_to_try():
-        print(f"Writing notes with {provider} ({model_of(provider)})...")
+    for provider, model in candidates():
+        print(f"Writing notes with {provider} ({model})...")
         try:
-            notes = make_notes(body, provider)
+            notes = make_notes(body, provider, model)
             break
         except NotesError as e:
-            print(f"[warn] {e}")
+            print(f"[warn] {str(e)[:200]}")
     else:
         raise NotesError("every provider failed; the transcript is unchanged. Rerun: python automeet.py notes")
-    out = f"{head}\n\n{render(notes, f'{provider}/{model_of(provider)}')}\n\n## Transcript{body}".lstrip()
+    out = f"{head}\n\n{render(notes, f'{provider}/{model}')}\n\n## Transcript{body}".lstrip()
     tmp = path.with_suffix(".tmp")
     tmp.write_text(out, encoding="utf-8")
     os.replace(tmp, path)  # atomic: a crash mid-write never corrupts the transcript
