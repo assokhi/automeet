@@ -33,7 +33,7 @@ Not in scope now: Google Meet (see history), Zoom/Teams, hosting, several meetin
 | 2 | Bot joins a Jitsi room as a guest, stays, leaves | done 2026-12-02 (live: join, lobby admit, kick) |
 | 3 | Per-speaker transcript (per-participant audio + local Whisper) | not started |
 | 4 | Meeting lifecycle: auto-leave, auto-notes | not started |
-| 5 | "Impressive" layer: library page, live notes, ask-your-meetings | not started |
+| 5 | "Impressive" layer: library page, live notes, ask-your-meetings | in progress: library page and ask done 2026-12-02 (ask not yet run on a real key) |
 | 6 | Polish: README, demo, architecture diagram | not started |
 
 Do phases in order. Each phase ends with its **Done when** checks passing and a commit.
@@ -58,6 +58,7 @@ Files (keep it to these; add a file only when a phase says so):
 | `automeet.py` | CLI: `record` (local mic+speakers), `join <url>`, `notes [file]`; audio chunking (`Source`) and Whisper worker |
 | `meetbot.py` | Playwright bot: launch Chrome, join Jitsi as a guest, track call state, leave |
 | `audio.js` | (Phase 3) Injected into the Jitsi page: taps each remote audio track, sends PCM + name to Python |
+| `library.py` | (Phase 5) `serve`: meeting library page on 127.0.0.1:8765; `ask`: questions answered from past meetings |
 | `notes.py` | Transcript to notes via an OpenAI-compatible chat API (stdlib `urllib`, no SDK) |
 | `test_automeet.py` | All tests: `.venv\Scripts\python test_automeet.py` (no network, audio or browser) |
 | `.env` (gitignored) / `.env.example` | API keys and provider choice |
@@ -184,10 +185,12 @@ overlapping speech still attributed to the right person.
 
 ### Phase 5: Make it impressive (pick in this order; stop when it's good enough)
 1. **Live notes:** every 5 min a rolling "so far" summary in the file (one LLM call on new lines; skip if no key).
-2. **Meeting library page:** `python automeet.py serve` (stdlib `http.server`) on `localhost:8765`: meetings with
+2. [x] **Meeting library page:** `python automeet.py serve` (stdlib `http.server`) on `localhost:8765`: meetings with
    date, participants, summary, and action items across all meetings. One HTML page, no framework.
-3. **Ask your meetings:** `python automeet.py ask "what did Rahul promise?"` answers from transcripts + notes with
+   Result: `library.py`, stdlib only; 127.0.0.1 only, Host checked, all meeting text escaped, names validated; live fetch OK.
+3. [x] **Ask your meetings:** `python automeet.py ask "what did Rahul promise?"` answers from transcripts + notes with
    date and timestamp citations (Gemini's large context; no vector database).
+   Result: whole meetings newest first up to the provider budget, notes' model fallback; tested with a fake LLM only.
 4. **Speaking-time stats** per person (free from per-participant audio).
 
 ### Phase 6: Polish and demo
