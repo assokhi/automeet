@@ -28,7 +28,7 @@ Not in scope now: Zoom/Teams, hosting, multiple simultaneous meetings, a public 
 |---|---|---|
 | 0 | Foundation: git, .gitignore, PLAN.md, CLAUDE.md | done 2026-12-02 |
 | 1 | Notes engine (LLM notes from any transcript) | done 2026-12-02 (live-tested on Gemini) |
-| 2 | Meet bot joins as guest (spike) | not started |
+| 2 | Meet bot joins as guest (spike) | **blocked 2026-12-02**: Google refuses automated guests; choosing a route (see Phase 2) |
 | 3 | Live caption transcript with speaker names | not started |
 | 4 | Meeting lifecycle: auto-leave, auto-notes | not started |
 | 5 | "Impressive" layer: library page, live notes, ask-your-meetings | not started |
@@ -176,6 +176,20 @@ Goal: `python automeet.py join <url>` puts "Automeet Notetaker" into my Meet and
 5. **Manual test:** create a Meet with my personal account, run the bot, admit it, check it appears with its name,
    leave.
 
+Spike result (2026-12-02):
+- [x] Playwright 1.65.2 installed; Smart App Control allows its driver; it drives installed Chrome 158.
+- [x] `meetbot.py` + `join` subcommand: link validation (only real Meet links/codes reach the browser), state
+  machine (`classify`), silent fake mic, auto-mute, leave on Ctrl+C. Tests: 11/11 pass.
+- [x] **Guest join is refused.** Same personal-account meeting, same moment:
+  plain Chrome, signed out, not automated → "Continue as guest" ("System info will be sent to confirm you're not
+  a bot"); Playwright-driven Chrome → "You can't join this video call". So the meeting allows guests, and Google's
+  bot check rejects the automated browser. A made-up code shows the same page, so `refused` can't tell them apart.
+- Not done: hiding automation from Google's bot check. That's deliberately evading a platform's anti-bot control,
+  so it's out of scope.
+- Routes left: (a) signed-in bot account, signed in by hand in a normal Chrome window with the bot's profile,
+  then reused by the bot (Recall's approach; still needs testing); (b) Chrome extension that reads captions in MY
+  own Meet tab: no bot participant, no bot check, no extra account.
+
 **Done when:** the bot reliably joins and leaves 3 times in a row. **If guest join is blocked:** fallback is a
 persistent profile that I sign into once myself, by hand, with a spare Google account (`.bot-profile/` keeps the
 login). Log the outcome in the decision log.
@@ -264,6 +278,9 @@ Chrome + Xvfb (virtual display), run on a small paid VM or a free-credit cloud, 
 - 2026-12-02: Playwright with installed Chrome (`channel="chrome"`), headed; no browser download.
 - 2026-12-02: Notes go **above** the transcript in the same file (read notes first); rerun replaces them, written
   atomically. If the chosen provider fails, the next one with a key is tried automatically.
+- 2026-12-02: Guest join failed: Google's bot check refuses the Playwright-driven Chrome (plain Chrome gets
+  "Continue as guest"). We won't build bot-check evasion. Next route pending my choice (signed-in bot account or
+  caption-reading Chrome extension).
 - 2026-12-02: Model fallback inside each provider (best model, then a lighter one), because the free tier's
   best Gemini model is often overloaded. `GEMINI_MODEL=a,b` in `.env` overrides the list.
 

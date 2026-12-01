@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 import automeet as am
+import meetbot
 import notes
 
 
@@ -115,8 +116,30 @@ def test_write_notes_twice():
         assert out.index("## Notes") < out.index("## Transcript") and out.endswith(FAKE_TRANSCRIPT + "\n\n")
 
 
+def test_meet_url():
+    good = "https://meet.google.com/abc-defg-hij"
+    for link in (good, "meet.google.com/ABC-DEFG-HIJ", "abc-defg-hij", f" {good}?authuser=0 "):
+        assert meetbot.meet_url(link) == good, link
+    for bad in ("https://evil.com/abc-defg-hij", "abc-defg", "javascript:alert(1)", f"{good} --flag"):
+        try:
+            meetbot.meet_url(bad)
+            raise AssertionError(f"accepted {bad!r}")
+        except ValueError:
+            pass
+
+
+def test_classify():
+    c = meetbot.classify
+    assert c("anything", leave_button=True) == "in_call"
+    assert c("What's your name?\nAsk to join", False) == "prejoin"
+    assert c("Asking to be let in…", False) == "waiting"
+    assert c("You can’t join this video call\nReturn to home screen", False) == "refused"   # not 'ended'
+    assert c("You left the meeting\nReturn to home screen", False) == "ended"
+    assert c("", False) == "loading"
+
+
 if __name__ == "__main__":
     for t in (test_resample, test_cut, test_clean, test_load_env, test_chunk, test_render,
-              test_bad_json_retries_once, test_map_reduce, test_write_notes_twice):
+              test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_meet_url, test_classify):
         t()
         print("ok", t.__name__)

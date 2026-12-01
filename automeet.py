@@ -167,13 +167,26 @@ def record(model_name, lang):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Record, transcribe and take AI notes of a meeting on this laptop.")
-    ap.add_argument("command", nargs="?", default="record", choices=["record", "notes"],
-                    help="record: record mic+speakers, then write notes (default). notes: (re)write notes for a file")
-    ap.add_argument("file", nargs="?", help="for 'notes': meeting file (default: newest in meetings/)")
+    ap.add_argument("command", nargs="?", default="record", choices=["record", "notes", "join"],
+                    help="record: record mic+speakers, then write notes (default). notes: (re)write notes for a file. "
+                         "join: send the notetaker bot into a Google Meet")
+    ap.add_argument("file", nargs="?", help="for 'notes': meeting file (default: newest in meetings/). "
+                                            "for 'join': the Meet link")
+    ap.add_argument("--name", default="Automeet Notetaker", help="for 'join': the bot's name in the call")
     ap.add_argument("--model", default="whisper-base",
                     help="onnx-asr model name (default whisper-base; nemo-parakeet-tdt-0.6b-v3 = better European langs)")
     ap.add_argument("--lang", default=None, help="language code, e.g. en or hi (default: auto-detect)")
     args = ap.parse_args()
+
+    if args.command == "join":
+        import meetbot
+        if not args.file:
+            raise SystemExit("Usage: python automeet.py join https://meet.google.com/abc-defg-hij")
+        try:
+            state = meetbot.join(args.file, args.name)
+        except ValueError as e:
+            raise SystemExit(f"[error] {e}")
+        raise SystemExit(0 if state in ("left", "ended") else 1)
 
     import notes
     if args.command == "notes":
