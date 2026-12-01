@@ -31,8 +31,8 @@ Not in scope now: Google Meet (see history), Zoom/Teams, hosting, several meetin
 | 0 | Foundation: git, .gitignore, PLAN.md, CLAUDE.md | done 2026-12-02 |
 | 1 | Notes engine (LLM notes from any transcript) | done 2026-12-02 (live-tested on Gemini) |
 | 2 | Bot joins a Jitsi room as a guest, stays, leaves | done 2026-12-02 (live: join, lobby admit, kick) |
-| 3 | Per-speaker transcript (per-participant audio + local Whisper) | not started |
-| 4 | Meeting lifecycle: auto-leave, auto-notes | not started |
+| 3 | Per-speaker transcript (per-participant audio + local Whisper) | done 2026-12-02 (live with a TTS test speaker) |
+| 4 | Meeting lifecycle: auto-leave, auto-notes | built 2026-12-02; alone-leave not yet seen live |
 | 5 | "Impressive" layer: library page, live notes, ask-your-meetings | in progress: library page and ask done 2026-12-02 (ask not yet run on a real key) |
 | 6 | Polish: README, demo, architecture diagram | not started |
 | App | One window for everything: send/schedule the bot, live transcript, notes, ask | done 2026-12-02 (tested with a fake bot; not yet run with a real Jitsi call) |
@@ -177,6 +177,17 @@ Goal: during the call, lines like `[03:12] **Rahul:** let's meet Friday at 6` ap
 **Done when:** a 5-minute call with a friend gives a transcript with correct names, nothing duplicated, and
 overlapping speech still attributed to the right person.
 
+Result (2026-12-02), live in `AutomeetTest4821` with a test guest "Priya (test)" speaking Windows-TTS speech:
+- [x] `audio.js` + `Speakers` (one `Source` per participant) → existing Whisper worker. Lines like
+  `[03:44] **Priya (test):** The budget is 30,000 rupees per person.` Accurate; "Anjuna" once heard as "Anjana".
+- [x] Gotcha found: meet.jit.si starts guests **muted**, and Jitsi creates no audio track until someone unmutes, so a
+  muted room gives the bot nothing (the `[warn]` fires correctly). Real people unmute; the test speaker now calls
+  `APP.conference.muteAudio(false)`. Diagnostic harness: tracks live in `APP.store` `features/base/tracks`.
+- [x] Bug fixed: Jitsi forgets a participant before their last audio arrives, which labelled it "Unknown". The
+  last real name is now kept (tested).
+- [x] Notes on that bot-made transcript (Gemini lite fallback): correct owner, due date, "unassigned" flight check.
+- [ ] Not tested: two real people talking over each other; CPU with 3-4 speakers.
+
 ### Phase 4: Lifecycle
 1. Auto-leave when the bot is the only participant for 2 min, or when Jitsi shows it was removed or the meeting
    ended. Hard cap: 3 h.
@@ -186,6 +197,11 @@ overlapping speech still attributed to the right person.
 4. File header: room name, start/end time, participant names.
 
 **Done when:** I join, talk, everyone leaves, and notes appear with no keypress.
+
+Result (2026-12-02): items 1-3 built (alone 2 min / kicked / ended / 3 h cap → leave → transcript flushed → notes;
+no-audio warning). Header has the room link; participant names come from the transcript (library), not the header.
+- [ ] Not yet seen live: the "alone for 2 minutes" leave and automatic notes after it (the test bot was stopped by
+  hand before I hung up). Kick → leave was seen live in Phase 2.
 
 ### Phase 5: Make it impressive (pick in this order; stop when it's good enough)
 1. **Live notes:** every 5 min a rolling "so far" summary in the file (one LLM call on new lines; skip if no key).

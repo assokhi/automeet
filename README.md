@@ -77,7 +77,7 @@ Wear headphones: on laptop speakers your mic also hears the other people, so the
 
 ## Roadmap
 
-See [PLAN.md](PLAN.md): next is a bot that joins Google Meet as a guest and transcribes with real speaker names.
+See [PLAN.md](PLAN.md) for status, decisions and what's next (live notes during a call, README demo).
 
 ## Credits
 
