@@ -27,7 +27,7 @@ Not in scope now: Zoom/Teams, hosting, multiple simultaneous meetings, a public 
 | Phase | What | Status |
 |---|---|---|
 | 0 | Foundation: git, .gitignore, PLAN.md, CLAUDE.md | done 2026-12-02 |
-| 1 | Notes engine (LLM notes from any transcript) | not started |
+| 1 | Notes engine (LLM notes from any transcript) | code + tests done 2026-12-02; live check waits for a real API key |
 | 2 | Meet bot joins as guest (spike) | not started |
 | 3 | Live caption transcript with speaker names | not started |
 | 4 | Meeting lifecycle: auto-leave, auto-notes | not started |
@@ -140,6 +140,16 @@ existing recorder today, so it is useful before the bot exists.
 **Done when:** tests pass; on a real transcript in `meetings/` the notes are correct and nothing is invented;
 switching `NOTES_PROVIDER=groq` also works (chunked).
 
+Progress (2026-12-02):
+- [x] `notes.py`, `.env.example`, `notes` subcommand, auto-notes after `record`, 6 new tests (9/9 pass).
+- [x] Endpoints verified live with a fake key: Gemini answers HTTP 400 "Please pass a valid API key" (so the URL
+  is right), Groq answers 401 "Invalid API Key". Both give a clear "check your key" message.
+- [x] Default models: `gemini-3.8-flash` (stable per Google's model list), `openai/gpt-oss-120b` (Groq),
+  `openai/gpt-oss-120b:free` (OpenRouter). Override with `GEMINI_MODEL=` etc. in `.env`.
+- [ ] **Waiting on me:** put a real Gemini and/or Groq key in `.env`, then run `python automeet.py notes <file>`
+  on a made-up or real transcript and judge the notes. Invalid JSON is retried once, then it fails cleanly
+  (no plain-text fallback: the transcript is always kept and `notes` can be rerun).
+
 ### Phase 2: Bot joins as a guest (spike)
 Goal: `python automeet.py join <url>` puts "Automeet Notetaker" into my Meet and keeps it there until Ctrl+C.
 
@@ -246,6 +256,8 @@ Chrome + Xvfb (virtual display), run on a small paid VM or a free-credit cloud, 
 - 2026-12-02: Bot joins as a **guest** (my choice). Signed-in spare profile only if the guest spike fails.
 - 2026-12-02: Transcript from **Meet captions** (names for free, no CPU), not from audio.
 - 2026-12-02: Playwright with installed Chrome (`channel="chrome"`), headed; no browser download.
+- 2026-12-02: Notes go **above** the transcript in the same file (read notes first); rerun replaces them, written
+  atomically. If the chosen provider fails, the next one with a key is tried automatically.
 
 ## Sources
 - Recall.ai, How to build a Google Meet bot from scratch: https://www.recall.ai/blog/how-i-built-an-in-house-google-meet-bot

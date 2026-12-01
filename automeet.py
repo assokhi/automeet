@@ -162,12 +162,31 @@ def record(model_name, lang):
         q.put(None)
         worker.join()
     print(f"Transcript saved: {path}")
+    return path
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Record and transcribe a meeting from this laptop.")
+    ap = argparse.ArgumentParser(description="Record, transcribe and take AI notes of a meeting on this laptop.")
+    ap.add_argument("command", nargs="?", default="record", choices=["record", "notes"],
+                    help="record: record mic+speakers, then write notes (default). notes: (re)write notes for a file")
+    ap.add_argument("file", nargs="?", help="for 'notes': meeting file (default: newest in meetings/)")
     ap.add_argument("--model", default="whisper-base",
                     help="onnx-asr model name (default whisper-base; nemo-parakeet-tdt-0.6b-v3 = better European langs)")
     ap.add_argument("--lang", default=None, help="language code, e.g. en or hi (default: auto-detect)")
     args = ap.parse_args()
-    record(args.model, args.lang)
+
+    import notes
+    if args.command == "notes":
+        path = args.file or max(OUT_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, default=None)
+        if not path:
+            raise SystemExit("No meeting files in meetings/.")
+        try:
+            notes.write_notes(path)
+        except notes.NotesError as e:
+            raise SystemExit(f"[error] {e}")
+    else:
+        path = record(args.model, args.lang)
+        try:
+            notes.write_notes(path)
+        except notes.NotesError as e:  # the transcript is already saved; notes can be rerun later
+            print(f"[notes skipped] {e}")
