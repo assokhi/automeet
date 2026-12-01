@@ -15,7 +15,7 @@ risks and decision log. After finishing work, update its Status table, phase che
 
 ## Rules
 - Windows 11, PowerShell, Python 3.12 in `.venv`. Bot uses the installed Google Chrome (`channel="chrome"`).
-- Keep to the files listed in PLAN.md; logic worth testing lives in Python, not in `captions.js`.
+- Keep to the files listed in PLAN.md; logic worth testing lives in Python, not in `audio.js` or `app.js`.
 - All Jitsi page access (text phrases, `APP.*` calls) lives in one place at the top of `meetbot.py` / `audio.js`.
 - Secrets only in `.env` (gitignored). Never type, print or commit API keys. `meetings/` is private, gitignored.
 - Never put real meeting content in commits, examples or tests; use made-up text.
