@@ -28,6 +28,8 @@ a [Gemini key](https://aistudio.google.com/apikey) (default, best notes) or a [G
 .venv\Scripts\python automeet.py --lang en    # fix the language (better than auto-detect)
 .venv\Scripts\python automeet.py notes        # (re)write notes for the newest meeting
 .venv\Scripts\python automeet.py notes meetings\2026-12-02_100000.md
+.venv\Scripts\python automeet.py serve        # browse meetings + open action items: http://127.0.0.1:8765
+.venv\Scripts\python automeet.py ask "what did Asha promise?"   # answer from past meetings, with citations
 ```
 
 Each line is saved to `meetings/<date>.md` as soon as it's transcribed, so a crash loses at most one phrase.
