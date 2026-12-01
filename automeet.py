@@ -169,9 +169,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Record, transcribe and take AI notes of a meeting on this laptop.")
     ap.add_argument("command", nargs="?", default="record", choices=["record", "notes", "join"],
                     help="record: record mic+speakers, then write notes (default). notes: (re)write notes for a file. "
-                         "join: send the notetaker bot into a Google Meet")
+                         "join: send the notetaker bot into a Jitsi room (meet.jit.si)")
     ap.add_argument("file", nargs="?", help="for 'notes': meeting file (default: newest in meetings/). "
-                                            "for 'join': the Meet link")
+                                            "for 'join': the room link, e.g. https://meet.jit.si/OurFridayCall")
     ap.add_argument("--name", default="Automeet Notetaker", help="for 'join': the bot's name in the call")
     ap.add_argument("--model", default="whisper-base",
                     help="onnx-asr model name (default whisper-base; nemo-parakeet-tdt-0.6b-v3 = better European langs)")
@@ -181,7 +181,7 @@ if __name__ == "__main__":
     if args.command == "join":
         import meetbot
         if not args.file:
-            raise SystemExit("Usage: python automeet.py join https://meet.google.com/abc-defg-hij")
+            raise SystemExit("Usage: python automeet.py join https://meet.jit.si/YourRoomName")
         try:
             state = meetbot.join(args.file, args.name)
         except ValueError as e:

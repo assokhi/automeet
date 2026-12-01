@@ -116,30 +116,41 @@ def test_write_notes_twice():
         assert out.index("## Notes") < out.index("## Transcript") and out.endswith(FAKE_TRANSCRIPT + "\n\n")
 
 
-def test_meet_url():
-    good = "https://meet.google.com/abc-defg-hij"
-    for link in (good, "meet.google.com/ABC-DEFG-HIJ", "abc-defg-hij", f" {good}?authuser=0 "):
-        assert meetbot.meet_url(link) == good, link
-    for bad in ("https://evil.com/abc-defg-hij", "abc-defg", "javascript:alert(1)", f"{good} --flag"):
+def test_jitsi_url():
+    for link in ("https://meet.jit.si/Our_Call-7", "meet.jit.si/Our_Call-7", "Our_Call-7",
+                 " https://meet.jit.si/Our_Call-7#config.foo=1 ", "https://meet.jit.si/Our_Call-7?x=1"):
+        url = meetbot.jitsi_url(link)
+        assert url.startswith("https://meet.jit.si/Our_Call-7#userInfo.displayName=%22Automeet%20Notetaker%22&"), link
+        assert "config.startWithAudioMuted=true" in url and "config.foo" not in url and "x=1" not in url
+    assert "%22Rahul%27s%20bot%22" in meetbot.jitsi_url("room1", "Rahul's bot")    # name is quoted, not injected
+    for bad in ("https://evil.com/room1", "http://meet.jit.si/room1", "ab", "meet.jit.si/a/b", "room1 --flag",
+                "javascript:alert(1)", "https://meet.jit.si.evil.com/room1"):
         try:
-            meetbot.meet_url(bad)
+            meetbot.jitsi_url(bad)
             raise AssertionError(f"accepted {bad!r}")
         except ValueError:
             pass
+    try:
+        meetbot.jitsi_url("room1", "x" * 51)
+        raise AssertionError("accepted a 51-character name")
+    except ValueError:
+        pass
 
 
 def test_classify():
     c = meetbot.classify
-    assert c("anything", leave_button=True) == "in_call"
-    assert c("What's your name?\nAsk to join", False) == "prejoin"
-    assert c("Asking to be let in…", False) == "waiting"
-    assert c("You can’t join this video call\nReturn to home screen", False) == "refused"   # not 'ended'
-    assert c("You left the meeting\nReturn to home screen", False) == "ended"
+    assert c("anything", joined=True) == "in_call"
+    assert c("Asking to join meeting…\nThe conference has not yet started because no moderators have yet arrived.",
+             False) == "waiting_moderator"                                                  # text from the live probe
+    assert c("Asking to join meeting…\nYou'll join as soon as someone accepts your request", False) == "lobby"
+    assert c("Your join request was rejected by a moderator.", False) == "refused"
+    assert c("Ouch! Rahul kicked you out of the meeting", False, url_ok=False) == "refused"   # not 'ended'
+    assert c("Start meeting", False, url_ok=False) == "ended"                                # navigated away
     assert c("", False) == "loading"
 
 
 if __name__ == "__main__":
     for t in (test_resample, test_cut, test_clean, test_load_env, test_chunk, test_render,
-              test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_meet_url, test_classify):
+              test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_jitsi_url, test_classify):
         t()
         print("ok", t.__name__)

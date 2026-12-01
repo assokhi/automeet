@@ -1,46 +1,58 @@
-"""meetbot: a notetaker bot that joins a Google Meet as a guest, from this laptop.
+"""meetbot: a notetaker bot that joins a Jitsi Meet room (meet.jit.si) as a guest, from this laptop.
 
 Drives the installed Google Chrome with Playwright in its own visible window and its own profile (.bot-profile/),
-so it never touches your normal browser. It joins muted with the camera off and a silent fake mic.
+so it never touches your normal browser. It joins muted, camera off, with a silent fake mic.
 """
+import json
 import re
 import time
+import urllib.parse
 import wave
 from pathlib import Path
 
 PROFILE = Path(__file__).parent / ".bot-profile"
 BOT_NAME = "Automeet Notetaker"
-PREJOIN_TIMEOUT = 60   # seconds to reach the "Ask to join" button
-ADMIT_TIMEOUT = 300    # seconds to wait for the host to let the bot in
+JOIN_TIMEOUT = 600        # seconds to wait for a moderator / lobby admission before giving up
+MAX_MINUTES = 180         # hard cap on time in a call
 
-# --- Everything that depends on Meet's page is here. Meet's class names are obfuscated and change, so we match
-# --- visible text and ARIA labels. The UI is forced to English (--lang=en-US) so these phrases are stable.
-REFUSED = ("you can't join this video call", "denied your request", "you've been removed", "removed you from",
-           "no one responded to your request")
-WAITING = ("asking to be let in", "wait until a meeting host", "let you in soon", "someone will let you in")
-ENDED = ("you left the meeting", "the call has ended", "return to home screen")
-PREJOIN = ("ask to join", "join now", "what's your name")
-NAME_BOX = re.compile(r"name", re.I)                                   # textbox "Your name"
-JOIN_BUTTON = re.compile(r"^\s*(ask to join|join now|join anyway)\s*$", re.I)
-LEAVE_BUTTON = re.compile(r"leave call", re.I)
-MUTE_BUTTONS = (re.compile(r"turn off microphone", re.I), re.compile(r"turn off camera", re.I))
-DISMISS_BUTTONS = re.compile(r"^\s*(got it|dismiss)\s*$", re.I)
+# --- Everything that depends on Jitsi's page lives here. The UI is forced to English (--lang=en-US).
+JOINED_JS = "() => !!(window.APP && APP.conference && APP.conference.isJoined && APP.conference.isJoined())"
+HANGUP_JS = "() => window.APP && APP.conference && APP.conference.hangup && APP.conference.hangup(false)"
+REFUSED = ("rejected by a moderator", "join request was rejected", "kicked you out", "removed from the meeting",
+           "you have been kicked", "removed you from")
+WAITING_MODERATOR = ("no moderators have yet arrived", "waiting for the host")
+LOBBY = ("as soon as someone accepts your request", "you are in the lobby", "asking to join meeting")
+ENDED = ("thank you for using", "you have left the meeting", "call terminated", "meeting has been terminated",
+         "the meeting has ended")
+LEAVE_BUTTON = re.compile(r"leave the meeting", re.I)
+URL_CONFIG = {  # read by Jitsi from the part after '#': skip the device screen, join muted
+    "config.prejoinConfig.enabled": "false",
+    "config.startWithAudioMuted": "true",
+    "config.startWithVideoMuted": "true",
+}
 
 
-def meet_url(link: str) -> str:
-    """Accept a Meet link or bare code (abc-defg-hij); refuse anything else (it goes straight into a browser)."""
-    m = re.fullmatch(r"\s*(?:https?://)?(?:meet\.google\.com/)?([a-z]{3}-[a-z]{4}-[a-z]{3})(?:[/?#]\S*)?\s*", link, re.I)
+def jitsi_url(link: str, name: str = BOT_NAME) -> str:
+    """Accept a meet.jit.si link or bare room name; refuse anything else (it goes straight into a browser)."""
+    m = re.fullmatch(r"\s*(?:(?:https://)?meet\.jit\.si/)?([A-Za-z0-9_-]{3,100})/?(?:[?#]\S*)?\s*", link)
     if not m:
-        raise ValueError(f"not a Google Meet link: {link!r} (expected https://meet.google.com/abc-defg-hij)")
-    return f"https://meet.google.com/{m.group(1).lower()}"
+        raise ValueError(f"not a meet.jit.si room: {link!r} (expected https://meet.jit.si/YourRoomName)")
+    if not 1 <= len(name.strip()) <= 50:
+        raise ValueError("bot name must be 1-50 characters")
+    cfg = {"userInfo.displayName": json.dumps(name.strip()), **URL_CONFIG}
+    return f"https://meet.jit.si/{m.group(1)}#" + "&".join(f"{k}={urllib.parse.quote(v)}" for k, v in cfg.items())
 
 
-def classify(text: str, leave_button: bool) -> str:
-    """Where is the bot? in_call | refused | waiting | ended | prejoin | loading."""
-    if leave_button:
+def classify(text: str, joined: bool, url_ok: bool = True) -> str:
+    """Where is the bot? in_call | refused | waiting_moderator | lobby | ended | loading."""
+    if joined:
         return "in_call"
-    t = text.lower().replace("’", "'")  # Meet mixes curly and straight apostrophes
-    for state, phrases in (("refused", REFUSED), ("waiting", WAITING), ("ended", ENDED), ("prejoin", PREJOIN)):
+    t = text.lower().replace("’", "'")
+    if any(p in t for p in REFUSED):  # before 'ended': a kicked bot also sees end-of-call text
+        return "refused"
+    if not url_ok:  # Jitsi navigates away from the room after hangup / kick
+        return "ended"
+    for state, phrases in (("waiting_moderator", WAITING_MODERATOR), ("lobby", LOBBY), ("ended", ENDED)):
         if any(p in t for p in phrases):
             return state
     return "loading"
@@ -54,68 +66,42 @@ def silent_wav(path: Path) -> Path:
     return path
 
 
-def visible(locator) -> bool:
+def state_of(page, room: str) -> str:
     try:
-        return locator.first.is_visible()
-    except Exception:  # page navigating or element gone: treat as not there
-        return False
-
-
-def state_of(page) -> str:
-    try:
+        joined = bool(page.evaluate(JOINED_JS))
         text = page.inner_text("body", timeout=5000)
-    except Exception:
-        text = ""
-    return classify(text, visible(page.get_by_role("button", name=LEAVE_BUTTON)))
-
-
-def enter(page, name: str) -> str:
-    """Fill the name, mute, ask to join, wait for the host. Returns the final state."""
-    asked, start, last = False, time.time(), None
-    while True:
-        state = state_of(page)
-        if state != last:
-            print(f"  [{state}]")
-            last = state
-        if state in ("in_call", "refused", "ended"):
-            return state
-        for b in page.get_by_role("button", name=DISMISS_BUTTONS).all():
-            if visible(b):
-                b.click()
-        if not asked and state in ("prejoin", "loading"):
-            box = page.get_by_role("textbox", name=NAME_BOX)
-            if visible(box) and box.first.input_value() != name:
-                box.first.fill(name)
-            for label in MUTE_BUTTONS:
-                btn = page.get_by_role("button", name=label)
-                if visible(btn):
-                    btn.first.click()
-            join = page.get_by_role("button", name=JOIN_BUTTON)
-            if visible(join):
-                join.first.click()
-                asked, start = True, time.time()
-                print(f"Asked to join as '{name}'. Admit it in your Meet window.")
-        waited = time.time() - start
-        if (not asked and waited > PREJOIN_TIMEOUT) or (asked and waited > ADMIT_TIMEOUT):
-            return "timed_out"
-        page.wait_for_timeout(1000)
+    except Exception:  # navigating, or page closed
+        joined, text = False, ""
+    return classify(text, joined, url_ok=f"/{room.lower()}" in page.url.lower())
 
 
 def leave(page):
     try:
-        btn = page.get_by_role("button", name=LEAVE_BUTTON)
-        if visible(btn):
-            btn.first.click()
-            page.wait_for_timeout(1500)
+        page.evaluate(HANGUP_JS)
+        page.wait_for_timeout(1500)
     except Exception:
-        pass  # window already closed or the browser driver was stopped by Ctrl+C
+        try:
+            page.get_by_role("button", name=LEAVE_BUTTON).first.click(timeout=2000)
+        except Exception:
+            pass  # window already closed, or the browser driver was stopped by Ctrl+C
+
+
+MESSAGES = {
+    "waiting_moderator": "Waiting for the host: open the room in your browser and log in as moderator.",
+    "lobby": "In the lobby: admit 'Automeet Notetaker' from your Jitsi window.",
+    "in_call": "In the call. Press Ctrl+C to make the bot leave.",
+    "refused": "The bot was refused or removed by a moderator.",
+    "ended": "The meeting ended or the bot left.",
+    "timed_out": "Gave up: nobody let the bot in within 10 minutes.",
+}
 
 
 def join(link: str, name: str = BOT_NAME) -> str:
-    """Join the meeting and stay until it ends, the bot is removed, or Ctrl+C. Returns how it finished."""
+    """Join the room and stay until it ends, the bot is removed, or Ctrl+C. Returns how it finished."""
     from playwright.sync_api import sync_playwright
 
-    url = meet_url(link)
+    url = jitsi_url(link, name)
+    room = url.split("meet.jit.si/")[1].split("#")[0]
     PROFILE.mkdir(exist_ok=True)
     args = ["--lang=en-US", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
             f"--use-file-for-fake-audio-capture={silent_wav(PROFILE / 'silence.wav')}"]
@@ -123,26 +109,32 @@ def join(link: str, name: str = BOT_NAME) -> str:
         ctx = p.chromium.launch_persistent_context(PROFILE, channel="chrome", headless=False,
                                                    locale="en-US", args=args)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        state, last, start, joined_at = "loading", None, time.time(), None
         try:
-            print(f"Opening {url} ...")
+            print(f"Opening https://meet.jit.si/{room} as '{name}' ...")
             page.goto(url)
-            state = enter(page, name)
-            if state != "in_call":
-                print({"refused": "Meet refused the bot: wrong link, the host denied it, or this meeting blocks guests.",
-                       "timed_out": "Gave up: nobody admitted the bot in time (or Meet's page changed).",
-                       "ended": "The meeting had already ended."}.get(state, state))
-                return state
-            print("In the call. Press Ctrl+C to make the bot leave.")
-            while state not in ("ended", "refused"):  # Meet hides its controls when idle, so no Leave button != gone
-                page.wait_for_timeout(2000)
-                state = state_of(page)
-            print("The meeting ended or the bot was removed.")
-            return state
+            while True:
+                state = state_of(page, room)
+                if state != last:
+                    print(f"  [{state}] {MESSAGES.get(state, '')}")
+                    last = state
+                if state in ("refused", "ended"):
+                    return state
+                if state == "in_call":
+                    joined_at = joined_at or time.time()
+                    if time.time() - joined_at > MAX_MINUTES * 60:
+                        print(f"Leaving: {MAX_MINUTES}-minute limit reached.")
+                        return "ended"
+                elif joined_at is None and time.time() - start > JOIN_TIMEOUT:
+                    print(MESSAGES["timed_out"])
+                    return "timed_out"
+                page.wait_for_timeout(1000)
         except KeyboardInterrupt:
             print("\nLeaving...")
             return "left"
         finally:
-            leave(page)
+            if state not in ("refused", "ended"):
+                leave(page)
             try:
                 ctx.close()
             except Exception:
