@@ -1,85 +1,115 @@
 # automeet
 
-Records a meeting from your own laptop and transcribes it offline.
-No bot joins the call: it records your **mic** (`You`) and whatever your **speakers play** (`Others`),
-so it works with Zoom, Google Meet, Teams, or anything else. Windows 10/11 only.
+**A meeting notetaker that runs on your own laptop.** Send a bot into a Jitsi Meet call. It writes down who said
+what, by name, and when the call ends it leaves AI notes: summary, decisions, action items with owners, details
+worth remembering, open questions. No server, no subscription. Speech is transcribed offline. Only the finished
+transcript goes to a free AI API for the notes.
 
-```
-mic + speakers  ->  cut into phrases at pauses  ->  Whisper (offline, onnxruntime)  ->  meetings/<date>.md
+![Meeting notes in the automeet app](docs/app-meeting.png)
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[automeet app] -->|send notetaker| B[Bot: its own Chrome window<br/>joins meet.jit.si as a guest]
+  B -->|each participant's audio,<br/>separately, with their name| W[Whisper<br/>offline on this laptop]
+  W -->|line by line| T[(meetings/date.md)]
+  T -->|call ends| N[Free AI API<br/>Gemini / Groq / OpenRouter]
+  N -->|notes above the transcript| T
+  T --> A
 ```
 
-## Setup (once)
+1. You start a room on [meet.jit.si](https://meet.jit.si) in your browser (log in once as moderator).
+2. In the app you paste the room link and click **Send notetaker**. "Automeet Notetaker" joins muted, camera off.
+   If the room's lobby is on, you admit it like any guest.
+3. It records each person's audio track on its own, so every line has the speaker's Jitsi name. Whisper turns it
+   into text on your laptop, and each line is saved the moment it's transcribed.
+4. When everyone has left (2 minutes alone), or it's kicked, or you press Stop, it leaves, writes the notes, and the
+   meeting shows up in the app.
+
+## Setup (Windows 10/11, once)
+
+Needs Python 3.12 and Google Chrome.
 
 ```
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
+copy .env.example .env
 ```
 
-The first run downloads the speech model (~150 MB for `whisper-base`).
-
-For AI notes, copy `.env.example` to `.env` and paste at least one free API key into it:
-a [Gemini key](https://aistudio.google.com/apikey) (default, best notes) or a [Groq key](https://console.groq.com/keys)
-(fast, more private). If one provider fails, the next one with a key is tried.
+Then open `.env` in Notepad and paste a free API key after `GEMINI_API_KEY=` (get one at
+[aistudio.google.com/apikey](https://aistudio.google.com/apikey)). A [Groq key](https://console.groq.com/keys) also
+works and is the more private choice. Transcripts work without any key; notes and Ask need one.
+The first run downloads the speech model (~150 MB).
 
 ## Use
 
-### App
+### The app
 
-Double-click **`Automeet.bat`**, or run `.venv\Scripts\python automeet.py app`. It opens a window (Chrome in app
-mode, its own profile in `.app-profile/`) served from `http://127.0.0.1:8765`, this laptop only. Closing the black
-console window quits the app.
+Double-click **`Automeet.bat`** (or run `.venv\Scripts\python automeet.py app`). It opens in its own window.
 
-- **Send notetaker:** paste a meet.jit.si room link, pick the bot's name and language, and send it now or at a set
-  time ("Join at"; the app must be open then). Shows scheduled joins (cancel them here) and which notes providers
-  have a key. Start the room in your browser and log in as moderator first; admit the bot if the lobby is on.
-- **Live:** the transcript as people talk, talk time per person, warnings and the bot's log. **Stop and save** makes
-  the bot leave; it still saves the transcript and writes the notes.
-- **Meetings** (left): every meeting, newest first, searchable; a live badge on the one being recorded. A meeting
-  shows its notes as cards (summary, decisions, action items you can tick, details, open questions, highlights),
-  talk time, and the full transcript with a filter. **Generate / Regenerate notes** is off while the bot is still
-  recording that meeting.
-- **Ask:** a question about past meetings; the answer links to the meeting and moment each quote came from.
+![Sending the notetaker](docs/app-home.png)
 
-One bot at a time. Bot logs go to `meetings/.bots/`, the schedule to `meetings/.schedule.json`.
+- **Send notetaker:** paste the room link, pick the bot's name and language (English by default), and send it now or
+  at a set time (**Join at**; the app must be open then).
+- **Live:** the transcript as people talk, a color per speaker, talk time per person, and a **Stop** button
+  (it still saves the transcript and writes the notes).
+- **Meetings** (left): every meeting, searchable. Each shows its notes as cards (action items you can tick), talk
+  time and the full transcript. **Regenerate notes** is off while a meeting is still being recorded.
+- **Ask:** a question about past meetings ("what did Kabir promise?"). The answer links to the moment it came from.
 
 ### Command line
 
 ```
-.venv\Scripts\python automeet.py              # start, join your meeting, Ctrl+C when it ends -> transcript + notes
-.venv\Scripts\python automeet.py --lang en    # fix the language (better than auto-detect)
-.venv\Scripts\python automeet.py notes        # (re)write notes for the newest meeting
-.venv\Scripts\python automeet.py notes meetings\2026-12-02_100000.md
-.venv\Scripts\python automeet.py serve        # browse meetings + open action items: http://127.0.0.1:8765
-.venv\Scripts\python automeet.py ask "what did Asha promise?"   # answer from past meetings, with citations
+.venv\Scripts\python automeet.py join https://meet.jit.si/YourRoom --lang en   # bot only, no app
+.venv\Scripts\python automeet.py notes                 # (re)write notes for the newest meeting
+.venv\Scripts\python automeet.py ask "what did Kabir promise?"
+.venv\Scripts\python automeet.py serve                 # read-only meeting library at http://127.0.0.1:8765
+.venv\Scripts\python automeet.py record                # no bot: record this laptop's mic + speakers (any app)
 ```
 
-Each line is saved to `meetings/<date>.md` as soon as it's transcribed, so a crash loses at most one phrase.
-After you stop, a `## Notes` section is added above the transcript: summary, key points, decisions, action items
-with owners, details worth remembering (dates, numbers, links), open questions and highlights.
-Running `notes` again replaces it. The transcript itself is never changed.
-Wear headphones: on laptop speakers your mic also hears the other people, so their lines show up twice.
+See [examples/](examples/) for what a finished meeting file looks like (a made-up call).
 
-## Test
+## Privacy and consent
+
+- **Tell people they're being recorded.** The bot's name says what it is, and it shows up in the participant list.
+- Audio never leaves your laptop. The **transcript** is sent to the AI provider you chose for notes and Ask.
+  On Gemini's free tier, Google may use it to improve its products; set `NOTES_PROVIDER=groq` for private calls.
+- Meetings, the bot's browser profile and `.env` are kept out of git. The app only listens on `127.0.0.1`
+  (this laptop), refuses other sites' requests, and never shows API keys, only whether one is set.
+
+## Limits
+
+- **Jitsi Meet only** (meet.jit.si). Google Meet refuses automated guests, and getting around that is out of scope;
+  see [PLAN.md](PLAN.md) for the history.
+- **One bot at a time.** If you close the app while a bot is in a call, the bot keeps going until the call ends.
+- Jitsi starts guests muted, and someone who never unmutes is never transcribed.
+- Whisper can mishear words, and on noise it sometimes invents text. Known stock phrases, repetition loops and
+  noise-only clips are filtered out. Pick the meeting's language rather than Auto-detect.
+- Free AI tiers get busy. If the best model is overloaded, a lighter one takes over, which can take a minute.
+- Edit `.env`? Restart the app.
+
+## Tests
 
 ```
 .venv\Scripts\python test_automeet.py
 ```
 
-## Limits
+No network, microphone or browser needed.
 
-- Speakers are only `You` vs `Others`, not individual names.
-- `SILENCE_RMS` in `automeet.py` is the calibration knob: raise it if a noisy mic never pauses.
-- Uses onnxruntime instead of faster-whisper because Windows Smart App Control blocks
-  faster-whisper's unsigned `ctranslate2.dll`.
-- Tell people in the meeting that you're recording it.
-- Notes send the transcript to the chosen AI provider. On Gemini's free tier, Google may use it to improve
-  its products; use `NOTES_PROVIDER=groq` for private calls.
+## Project layout
 
-## Roadmap
-
-See [PLAN.md](PLAN.md) for status, decisions and what's next (live notes during a call, README demo).
+| File | What it does |
+|---|---|
+| `app.py`, `app.html`, `app.js`, `app.css`, `Automeet.bat` | The app: local server, bot manager, scheduler, UI |
+| `meetbot.py`, `audio.js` | The bot: joins Jitsi with Playwright; taps each participant's audio in the page |
+| `automeet.py` | CLI, audio chunking, Whisper transcription, the `record` mode |
+| `notes.py` | AI notes through any OpenAI-compatible free API, with model and provider fallback |
+| `library.py` | Reads meeting files; the `serve` page; `ask` |
+| `PLAN.md` | Build plan, research, decisions and test results, phase by phase |
 
 ## Credits
 
-Loopback-device discovery adapted from [Ecoute](https://github.com/SevaSk/ecoute) (MIT, © 2023 SevaSk).
-Speech recognition via [onnx-asr](https://pypi.org/project/onnx-asr/).
+Speech recognition via [onnx-asr](https://pypi.org/project/onnx-asr/) (Whisper on onnxruntime).
+Browser automation via [Playwright](https://playwright.dev/python/). Meetings on [Jitsi Meet](https://jitsi.org/).
+Loopback-device discovery for `record` adapted from [Ecoute](https://github.com/SevaSk/ecoute) (MIT, © 2023 SevaSk).
