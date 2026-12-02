@@ -32,10 +32,10 @@ Not in scope now: Google Meet (see history), Zoom/Teams, hosting, several meetin
 | 1 | Notes engine (LLM notes from any transcript) | done 2026-12-02 (live-tested on Gemini) |
 | 2 | Bot joins a Jitsi room as a guest, stays, leaves | done 2026-12-02 (live: join, lobby admit, kick) |
 | 3 | Per-speaker transcript (per-participant audio + local Whisper) | done 2026-12-02 (live with a TTS test speaker) |
-| 4 | Meeting lifecycle: auto-leave, auto-notes | built 2026-12-02; alone-leave not yet seen live |
+| 4 | Meeting lifecycle: auto-leave, auto-notes | done 2026-12-02 (live through the app) |
 | 5 | "Impressive" layer: library page, live notes, ask-your-meetings | in progress: library page and ask done 2026-12-02 (ask not yet run on a real key) |
 | 6 | Polish: README, demo, architecture diagram | not started |
-| App | One window for everything: send/schedule the bot, live transcript, notes, ask | done 2026-12-02 (tested with a fake bot; not yet run with a real Jitsi call) |
+| App | One window for everything: send/schedule the bot, live transcript, notes, ask | done 2026-12-02 (two real Jitsi calls sent and watched from the app) |
 
 Do phases in order. Each phase ends with its **Done when** checks passing and a commit.
 
@@ -207,8 +207,10 @@ Result (2026-12-02), live in `AutomeetTest4821` with a test guest "Priya (test)"
 
 Result (2026-12-02): items 1-3 built (alone 2 min / kicked / ended / 3 h cap → leave → transcript flushed → notes;
 no-audio warning). Header has the room link; participant names come from the transcript (library), not the header.
-- [ ] Not yet seen live: the "alone for 2 minutes" leave and automatic notes after it (the test bot was stopped by
-  hand before I hung up). Kick → leave was seen live in Phase 2.
+- [x] Seen live 2026-12-02 through the app: I spoke, hung up; "Leaving: alone in the room for 2 minutes" →
+  transcript saved → Gemini 3.8-flash 503 → lite model → notes written, meeting listed in the app. No keypress.
+- [x] Retest after the hallucination fix (language English): 4 lines, all real speech, no stock phrases or loops;
+  notes correct ("Saturday meeting at 6 pm") with empty decisions/action items, nothing invented.
 
 ### Phase 5: Make it impressive (pick in this order; stop when it's good enough)
 1. **Live notes:** every 5 min a rolling "so far" summary in the file (one LLM call on new lines; skip if no key).

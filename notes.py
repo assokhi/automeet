@@ -210,7 +210,7 @@ def write_notes(path):
             notes = make_notes(body, provider, model)
             break
         except NotesError as e:
-            print(f"[warn] {str(e)[:200]}")
+            print(f"[warn] {' '.join(str(e).split())[:200]}")  # one line: the app shows only the first
     else:
         raise NotesError("every provider failed; the transcript is unchanged. Rerun: python automeet.py notes")
     out = f"{head}\n\n{render(notes, f'{provider}/{model}')}\n\n## Transcript{body}".lstrip()
