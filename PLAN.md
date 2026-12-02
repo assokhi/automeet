@@ -34,7 +34,7 @@ Not in scope now: Google Meet (see history), Zoom/Teams, hosting, several meetin
 | 3 | Per-speaker transcript (per-participant audio + local Whisper) | done 2026-12-02 (live with a TTS test speaker) |
 | 4 | Meeting lifecycle: auto-leave, auto-notes | done 2026-12-02 (live through the app) |
 | 5 | "Impressive" layer: library page, live notes, ask-your-meetings | in progress: library page and ask done 2026-12-02 (ask not yet run on a real key) |
-| 6 | Polish: README, demo, architecture diagram | not started |
+| 6 | Polish: README, demo, architecture diagram | done 2026-12-02 (screenshots instead of a GIF) |
 | App | One window for everything: send/schedule the bot, live transcript, notes, ask | done 2026-12-02 (two real Jitsi calls sent and watched from the app) |
 
 Do phases in order. Each phase ends with its **Done when** checks passing and a commit.
@@ -248,6 +248,16 @@ no-audio warning). Header has the room link; participant names come from the tra
 - Rewrite README: what it is, a 30-second GIF, setup in 4 commands, the architecture diagram, limits, privacy, consent.
 - A **made-up** sample meeting in `examples/` to show the output format (never a real call).
 - All tests pass with one command, and a fresh clone runs following the README.
+
+Result (2026-12-02):
+- [x] README rewritten: what it is, how it works (mermaid), setup in 3 commands + `.env`, app and CLI use, privacy
+  and consent, limits, tests, project layout, credits.
+- [x] `examples/2026-11-28_190000.md`: a made-up 3-person call in the bot's exact format, with notes.
+- [x] `docs/app-home.png`, `docs/app-meeting.png`: the app serving a temp folder holding only that example
+  (headless Chrome, dark theme). No real meeting can appear.
+- [x] Fresh `git clone` into an empty folder: 26/26 tests pass. Only code, docs and the example are in it.
+  Not repeated: a full `pip install` from scratch in a new venv (the clone used the existing one).
+- [ ] Skipped: an animated GIF (screenshots show the same thing and need no extra tooling).
 
 ## Later (not now): hosting
 Not needed for this prototype. The bot needs a full Chrome, ~1–2 GB RAM per meeting, so an AWS free-tier
