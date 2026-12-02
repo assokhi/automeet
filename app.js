@@ -376,7 +376,7 @@ function renderNotes(m) {
         : "Generate them with the button above. The transcript stays as it is." })));
     return;
   }
-  const cards = [el("section", { class: "card summary" }, el("h3", { class: "card-title", text: "Summary" }),
+  const cards = [el("section", { class: "card summary note-summary" },el("h3", { class: "card-title", text: "Summary" }),
     el("p", {}, rich(m.summary || "No summary was written.")))];
   const byName = Object.fromEntries(m.notes.sections.map(s => [s.name, s.items]));
   for (const name of NOTE_CARDS) {
@@ -395,7 +395,8 @@ function renderNotes(m) {
       list = el("ul", {}, ...items.map(it => el("li", { class: name === "Highlights" ? "quote" : "" }, rich(it))));
     }
     const wide = ["Action items", "Details worth remembering"].includes(name) && items.length > 3;
-    cards.push(el("section", { class: "card" + (wide ? " wide" : "") }, el("h3", { class: "card-title", text: name }), list));
+    const icon = " note-" + name.split(" ")[0].toLowerCase();   // picks the card's title icon in app.css
+    cards.push(el("section", { class: "card" + icon + (wide ? " wide" : "") }, el("h3", { class: "card-title", text: name }), list));
   }
   if (m.notes.by) cards.push(el("p", { class: "hint by", text: m.notes.by }));
   box.replaceChildren(...cards);

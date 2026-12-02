@@ -298,6 +298,8 @@ Jitsi server would also remove the moderator-login step.
 - 2026-12-02: Transcript from **per-participant audio + local Whisper** (names from Jitsi's participant list), not
   captions: works offline, needs no server feature, and reuses `Source` + `transcribe_worker`.
 - 2026-12-02: App: stdlib server + vanilla JS UI, Chrome --app window; stop via stop-file.
+- 2026-12-02: UI redesigned in an Apple style: system font, light-first with dark, inset grouped cards, segmented
+  tabs, translucent sidebar.
 
 ## Sources
 - Jitsi, authentication on meet.jit.si: https://jitsi.org/blog/authentication-on-meet-jit-si/
