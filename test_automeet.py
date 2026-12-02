@@ -159,6 +159,21 @@ def test_classify():
     assert c("", False) == "loading"
 
 
+def test_plausible():
+    p = am.plausible
+    for junk in ("Thanks for watching!", "İzlediğiniz için teşekkürler.", "In " * 300, "R" * 400, "", " . "):
+        assert not p(junk, 5.0), junk[:30]                                # the real hallucinations from a live test
+    assert p("Let's meet Saturday at 6, I'll book the table and Ben brings the cake.", 5.0)
+    assert p("Thanks for watching the kids on Saturday, Ben, that really helped us a lot.", 5.0)  # long: kept
+    assert not p("one two three " * 10, 2.0)                               # far too many words for 2 s of audio
+    src, q = am.Source("Asha", {"maxInputChannels": 1, "defaultSampleRate": 16000}), queue.Queue()
+    src.callback(np.full(1600, 5000, np.int16).tobytes(), 1600, None, None)   # one 0.1 s noise spike...
+    for _ in range(30):
+        src.callback(bytes(3200), 1600, None, None)                           # ...in 3 s of silence
+    src.cut(q, force=True)
+    assert q.empty()                                                       # never reaches Whisper
+
+
 def test_speakers():
     import base64
     sp, q = meetbot.Speakers(), queue.Queue()
@@ -489,7 +504,7 @@ def test_stop_file():
 if __name__ == "__main__":
     for t in (test_resample, test_cut, test_clean, test_load_env, test_chunk, test_render,
               test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_jitsi_url, test_classify,
-              test_speakers, test_load_meetings, test_library_html, test_library_rejects_bad_paths,
+              test_plausible, test_speakers, test_load_meetings, test_library_html, test_library_rejects_bad_paths,
               test_library_server, test_ask, test_app_csrf, test_app_bad_files, test_app_hides_key_values,
               test_bot_log_parsing, test_bot_start_stop, test_scheduler, test_notes_refused_while_live,
               test_stop_file):

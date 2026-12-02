@@ -187,6 +187,13 @@ Result (2026-12-02), live in `AutomeetTest4821` with a test guest "Priya (test)"
   last real name is now kept (tested).
 - [x] Notes on that bot-made transcript (Gemini lite fallback): correct owner, due date, "unassigned" flight check.
 - [ ] Not tested: two real people talking over each other; CPU with 3-4 speakers.
+- [x] First real call through the app (2026-12-02, me speaking, language left on Auto): send → in_call → live
+  transcript → Stop all worked, but Whisper **hallucinated** on quiet/noisy chunks: "Thanks for watching!", the same
+  in Turkish, "RRRR…", "In In In…" loops. Fixes: `plausible()` drops stock outro phrases (short lines only),
+  repetition loops (gzip ratio > 2.4, Whisper's own check) and text too long for the audio; `Source` now needs
+  ≥ 0.3 s of real voice (`MIN_SPEECH`), not one noise spike; the app defaults to English. Replayed on that
+  transcript: all 6 junk lines dropped, the 3 real ones kept. Also: the worker now saves a line before printing
+  it, so a console that can't print Hindi can no longer kill transcription mid-meeting.
 
 ### Phase 4: Lifecycle
 1. Auto-leave when the bot is the only participant for 2 min, or when Jitsi shows it was removed or the meeting

@@ -11,6 +11,7 @@ import queue
 import re
 import threading
 import time
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -22,7 +23,14 @@ RATE = 16000                       # whisper expects 16 kHz mono float32
 SILENCE_RMS = 300                  # int16 RMS below this counts as quiet. Calibration knob: raise for a noisy mic.
 MIN_CHUNK, MAX_CHUNK = 4.0, 15.0   # seconds: cut on a pause once past MIN, always cut at MAX
 PAUSE = 0.6                        # seconds of quiet that count as a pause
+MIN_SPEECH = 0.3                   # seconds above SILENCE_RMS a chunk needs before Whisper sees it (noise spikes don't count)
+MAX_CHARS_PER_SEC = 25             # people say ~15 chars/s; much more means Whisper is looping
 OUT_DIR = Path(__file__).parent / "meetings"
+# Whisper's stock hallucinations on silence/noise (learned from video subtitles). Only dropped when the whole
+# line is short, so a real sentence that happens to contain one survives.
+HALLUCINATIONS = ("thanks for watching", "thank you for watching", "subtitles by", "please subscribe",
+                  "like and subscribe", "izlediğiniz için teşekkürler", "ご視聴ありがとうございました",
+                  "продолжение следует", "sous-titres", "untertitel")
 
 
 def to_mono16k(raw: bytes, channels: int, rate: int) -> np.ndarray:
@@ -44,6 +52,19 @@ def clean(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\[[^\]]*\]|\([^)]*\)", "", text)).strip()
 
 
+def plausible(text: str, seconds: float) -> bool:
+    """False for Whisper hallucinations: stock outro phrases, repetition loops, more words than the audio allows."""
+    t = text.casefold().replace("̇", "").strip(" .!?¡¿")  # Turkish "İ" casefolds to "i" + a combining dot
+    if not t:
+        return False
+    if len(t) < 60 and any(p in t for p in HALLUCINATIONS):
+        return False
+    raw = text.encode()
+    if len(raw) > 40 and len(raw) / len(zlib.compress(raw)) > 2.4:  # Whisper's own loop check: repeats compress well
+        return False
+    return len(text) <= MAX_CHARS_PER_SEC * max(seconds, 1.0)
+
+
 class Source:
     """Buffers audio from one device and cuts it into phrase-sized chunks."""
 
@@ -51,7 +72,7 @@ class Source:
         self.name, self.dev = name, dev
         self.channels, self.rate = dev["maxInputChannels"], int(dev["defaultSampleRate"])
         self.lock = threading.Lock()
-        self.blocks, self.t0, self.t_loud, self.spoke = [], None, 0.0, False
+        self.blocks, self.t0, self.t_loud, self.loud = [], None, 0.0, 0.0  # loud = seconds above SILENCE_RMS
         self.peak = 0  # loudest sample ever seen: stays ~0 if the device is muted
 
     def callback(self, data, frames, _time_info, _status):
@@ -62,7 +83,8 @@ class Source:
             self.blocks.append(data)
             self.peak = max(self.peak, int(np.abs(np.frombuffer(data, np.int16).astype(np.int32)).max(initial=0)))
             if rms(data) >= SILENCE_RMS:
-                self.t_loud, self.spoke = now, True
+                self.t_loud = now
+                self.loud += frames / self.rate
         return None, 0  # 0 == paContinue
 
     def cut(self, out: queue.Queue, force=False):
@@ -75,9 +97,9 @@ class Source:
             # Loopback delivers no blocks while nothing plays, so "quiet for 2s" also cuts short phrases.
             if not (force or dur >= MAX_CHUNK or (quiet >= PAUSE and dur >= MIN_CHUNK) or quiet >= 2.0):
                 return
-            raw, t0, spoke = b"".join(self.blocks), self.t0, self.spoke
-            self.blocks, self.t0, self.spoke = [], None, False
-        if spoke:  # skip chunks that were silence the whole time
+            raw, t0, loud = b"".join(self.blocks), self.t0, self.loud
+            self.blocks, self.t0, self.loud = [], None, 0.0
+        if loud >= MIN_SPEECH:  # silence or a lone noise spike: Whisper would only hallucinate on it
             out.put((t0, self.name, to_mono16k(raw, self.channels, self.rate)))
 
 
@@ -109,12 +131,15 @@ def transcribe_worker(model, q, path, t_start, lang):
             except Exception as e:  # never let one bad chunk kill the meeting
                 print(f"[error] transcription failed for a {who} chunk: {e}")
                 continue
-            if text:
+            if plausible(text, len(audio) / RATE):
                 secs = int(max(0, t0 - t_start))
                 line = f"[{secs // 60:02d}:{secs % 60:02d}] **{who}:** {text}"
-                print(line)
                 f.write(line + "\n\n")
                 f.flush()  # written as we go: a crash loses at most one chunk
+                try:
+                    print(line)
+                except UnicodeEncodeError:  # console codepage can't show it (e.g. Hindi): it's saved anyway
+                    print(line.encode("ascii", "replace").decode())
 
 
 def load_asr(model_name):
