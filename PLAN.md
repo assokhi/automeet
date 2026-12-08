@@ -2,7 +2,7 @@
 
 > **Source of truth for this project.** Every Claude session and agent reads this before working.
 > Update the **Status** table and the phase checkboxes when you finish something; add to the
-> **Decision log** when a choice changes. Last updated: 2026-12-02.
+> **Decision log** when a choice changes. Last updated: 2026-12-08.
 
 ## Goal
 
@@ -22,7 +22,8 @@ python automeet.py join https://meet.jit.si/OurFridayCall
    dates/numbers/links mentioned, open questions.
 4. Everything stays on the laptop except the one call to a free LLM API for the notes.
 
-Not in scope now: Google Meet (see history), Zoom/Teams, hosting, several meetings at once, a public API.
+Not in scope now: a bot for Google Meet (see history), Zoom or Teams, hosting, several meetings at once, a public API.
+Those calls are covered the round-about way instead (Phase 7): record this laptop, or upload the recording.
 
 ## Status
 
@@ -36,6 +37,7 @@ Not in scope now: Google Meet (see history), Zoom/Teams, hosting, several meetin
 | 5 | "Impressive" layer: library page, live notes, ask-your-meetings | in progress: library page and ask done 2026-12-02 (ask not yet run on a real key) |
 | 6 | Polish: README, demo, architecture diagram | done 2026-12-02 (screenshots instead of a GIF) |
 | App | One window for everything: send/schedule the bot, live transcript, notes, ask | done 2026-12-02 (two real Jitsi calls sent and watched from the app) |
+| 7 | Meet/Zoom/Teams by recording this laptop; transcribe an uploaded recording | done 2026-12-08 (upload live; record-from-app not run live) |
 
 Do phases in order. Each phase ends with its **Done when** checks passing and a commit.
 
@@ -56,7 +58,7 @@ Files (keep it to these; add a file only when a phase says so):
 
 | File | Role |
 |---|---|
-| `automeet.py` | CLI: `record` (local mic+speakers), `join <url>`, `notes [file]`; audio chunking (`Source`) and Whisper worker |
+| `automeet.py` | CLI: `record` (local mic+speakers), `join <url>`, `transcribe <file>`, `notes [file]`; audio chunking (`Source`, `split`) and Whisper worker |
 | `meetbot.py` | Playwright bot: launch Chrome, join Jitsi as a guest, track call state, leave |
 | `audio.js` | (Phase 3) Injected into the Jitsi page: taps each remote audio track, sends PCM + name to Python |
 | `library.py` | (Phase 5) `serve`: meeting library page on 127.0.0.1:8765; `ask`: questions answered from past meetings |
@@ -259,6 +261,31 @@ Result (2026-12-02):
   Not repeated: a full `pip install` from scratch in a new venv (the clone used the existing one).
 - [ ] Skipped: an animated GIF (screenshots show the same thing and need no extra tooling).
 
+### Phase 7: Other platforms and recordings (done 2026-12-08)
+Bots can't join Google Meet (bot check), and Zoom/Teams bots need an SDK app or a signed-in account. Round-about way:
+the meeting runs in the user's own app, and automeet listens on the laptop or reads the recording afterwards.
+
+- [x] **Record this computer** (app card, `POST /api/record`): runs the existing `automeet.py record --stop-file F`
+  as the app's one job. Mic = "You", WASAPI loopback of the speakers = "Others". `record` now honours the stop file,
+  prints `Transcribing to` and an `[in_call]` line, so the app's live view and log parsing work unchanged.
+- [x] **Upload a recording** (app card, `POST /api/upload?name=&lang=`, raw bytes, `X-Automeet: 1` +
+  `application/octet-stream`, 4 GB cap, streamed to `meetings/.uploads/<time><ext>`, extension allow-list; the user's
+  file name is only a label and never reaches a command line). Runs `automeet.py transcribe FILE --stop-file F`;
+  the app's copy is deleted when the job ends.
+- [x] `transcribe`: ffmpeg (already on this laptop; winget) decodes any audio/video to 16 kHz mono; `split()` cuts it
+  offline with the same rules as `Source` (pause past 4 s, cap 15 s, ≥ 0.3 s voice), each chunk starting at its first
+  voice, so timestamps are positions in the recording. Fed to the existing Whisper worker one part at a time, so Stop
+  keeps what's done and still writes notes. One mixed track: every line is "Speaker".
+- [x] `stop_requested` moved from `meetbot.py` to `automeet.py`, shared by join, record and transcribe.
+- [x] Tests: 29 pass (`split` timings, ffmpeg decode incl. a `-`-named file and junk, upload CSRF/type/size/busy,
+  streamed 3 MB upload, cleanup, record start/stop, command lines).
+- [x] Live: made-up 2-voice TTS clip as m4a via CLI: 3 lines, timestamps 00:03/00:06/00:10, notes written (Gemini
+  3.8-flash timed out, lite took over). In the app: a file put into the upload card → upload → Live "Transcribing" →
+  done → "notes skipped" on silence; `.uploads` emptied. Test meetings deleted afterwards.
+- [ ] Not run live: **Record this computer** from the app (would record the room's mic); the `record` loop itself is
+  unchanged apart from the stop-file check.
+- [ ] Not done: speaker names in uploads (needs a diarization model, e.g. pyannote: heavy, wants a HF token).
+
 ## Later (not now): hosting
 Not needed for this prototype. The bot needs a full Chrome, ~1–2 GB RAM per meeting, so an AWS free-tier
 `t2/t3.micro` (1 GB) is too small. Path if wanted: Docker image with Chrome + Xvfb on a small VM. A self-hosted
@@ -272,7 +299,7 @@ Jitsi server would also remove the moderator-login step.
 | Jitsi's `APP` internals change | Audio or state detection breaks | Open source, so readable; all page access in one place; loud warning when no audio arrives |
 | Whisper too slow for several speakers on CPU | Transcript lags | Lighter model, longer chunks; transcript catches up after the call |
 | Free LLM limits shrink or change | Notes fail | Model and provider fallback; transcript always saved first |
-| Hindi/Hinglish speech | Weaker transcript | `--lang hi`, or a multilingual model via `--model` |
+| Hindi/Hinglish speech | Weaker transcript | `--lang hi` and `--model onnx-community/whisper-small` or `...whisper-large-v3-turbo` (tested 2026-12-05); `whisper-base` writes Urdu script |
 | Privacy | Friends' talk goes to the LLM provider for notes | Tell friends; Groq for sensitive calls; documented in README |
 
 ## Conventions
@@ -300,6 +327,17 @@ Jitsi server would also remove the moderator-login step.
 - 2026-12-02: App: stdlib server + vanilla JS UI, Chrome --app window; stop via stop-file.
 - 2026-12-02: UI redesigned in an Apple style: system font, light-first with dark, inset grouped cards, segmented
   tabs, translucent sidebar.
+- 2026-12-05: Bot Chrome runs with `--mute-audio`: it taps audio.js, never needs speakers, and with you on the same
+  laptop its playback of the call was picked up by your mic (echo). Checked with a WebRTC loopback page: the tap gets
+  the same audio (peak ~1.0) with and without the flag. Not tested: a full Jitsi call (room needs a logged-in
+  moderator) and the speaker output itself.
+- 2026-12-08: Google Meet/Zoom/Teams covered without a bot: **record this laptop** (existing `record`, now in the
+  app) or **upload the recording**. Uploads decode with **ffmpeg** (an external program, not a pip dependency;
+  `winget install Gyan.FFmpeg`) because the browser can't hand the server a decoded file without a 16 KB-capped JSON
+  body, and ffmpeg reads every format Meet/Zoom produce. No diarization: lines are "You"/"Others" or "Speaker".
+- 2026-12-05: Hindi test (made-up TTS sentence, `--lang hi`): `whisper-base` gives Urdu script with wrong words;
+  `onnx-community/whisper-small` gives Devanagari, mostly right (a few mangled words); `onnx-community/whisper-large-v3-turbo`
+  is near exact but a ~3 GB first download. Language Auto gave the same result as `hi` on this clip.
 
 ## Sources
 - Jitsi, authentication on meet.jit.si: https://jitsi.org/blog/authentication-on-meet-jit-si/

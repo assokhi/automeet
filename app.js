@@ -55,13 +55,16 @@ function once(key, value, draw) {
 }
 
 const roomName = url => (url || "").split("/").pop();
+const jobName = b => roomName(b.url) || b.name || "";   // a Jitsi room, "This computer", or an uploaded file
+const statusText = b => b.kind === "upload" && b.status === "in_call" ? "Transcribing" : STATUS[b.status];
 const when = secs => new Date(secs * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 const anyKey = () => S && Object.values(S.keys).some(Boolean);
 
 async function api(path, body) {
+  const raw = body instanceof Blob;   // an uploaded recording goes as its bytes
   const opts = body === undefined ? {} : {
-    method: "POST", body: JSON.stringify(body),
-    headers: { "X-Automeet": "1", "Content-Type": "application/json" },
+    method: "POST", body: raw ? body : JSON.stringify(body),
+    headers: { "X-Automeet": "1", "Content-Type": raw ? "application/octet-stream" : "application/json" },
   };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
@@ -107,8 +110,8 @@ function setPill(status, text) {
 
 function renderState() {
   const b = S.bot;
-  const room = roomName(b.url);
-  setPill(b.status, STATUS[b.status] + (room && b.status !== "idle" ? ` · ${room}` : ""));
+  const room = jobName(b);
+  setPill(b.status, statusText(b) + (room && b.status !== "idle" ? ` · ${room}` : ""));
   renderLibrary();
   once("schedule", S.schedule, renderSchedule);
   once("keys", S.keys, renderKeys);
@@ -247,12 +250,14 @@ function renderBot(b) {
   $("live-empty").hidden = b.status !== "idle";
   $("live-body").hidden = b.status === "idle";
   $("stop-button").hidden = !busy || b.status === "leaving";
-  $("live-eyebrow").textContent = STATUS[b.status];
-  $("live-heading").textContent = b.status === "idle" ? "No notetaker in a meeting" : roomName(b.url) || "Meeting";
+  $("live-eyebrow").textContent = statusText(b);
+  $("live-heading").textContent = b.status === "idle" ? "No notetaker in a meeting" : jobName(b) || "Meeting";
   const msg = $("live-message");
-  const text = b.status === "in_call"   // the bot's own line says "Press Ctrl+C", which means nothing here
-    ? "Recording. It leaves by itself when everyone has gone, or press Stop and save."
-    : b.message || (b.started ? `Started ${when(b.started)}.` : "");
+  const text = b.status !== "in_call" ? b.message || (b.started ? `Started ${when(b.started)}.` : "")
+    // the job's own line says "Ctrl+C", which means nothing here
+    : b.kind === "record" ? "Recording your mic (You) and speakers (Others). Press Stop and save when the call ends."
+    : b.kind === "upload" ? `${b.message} Lines appear as they're transcribed; Stop keeps what's done.`
+    : "Recording. It leaves by itself when everyone has gone, or press Stop and save.";
   msg.replaceChildren(text);
   if (!busy && b.transcript) msg.append(" ", el("a", { href: `#/m/${b.transcript}`, text: "Open the meeting and its notes" }));
   $("live-warnings").hidden = !b.warnings.length;
@@ -270,7 +275,8 @@ async function refreshLive() {
   if (!file) {
     live.file = null;
     live.count = 0;
-    const waiting = S.bot.status === "failed" ? "The notetaker never got into the call. See the log for why."
+    const waiting = S.bot.status === "failed" ? (S.bot.kind === "bot" ? "The notetaker never got into the call. "
+      : "It stopped before writing a transcript. ") + "See the log for why."
       : "The transcript starts here once the notetaker is in the call.";
     ol.replaceChildren(el("li", {}, el("span"), el("span", { class: "said empty", text: waiting })));
     renderTalk($("live-talk"), []);
@@ -455,6 +461,36 @@ async function submitAsk(ev) {
     btn.textContent = "Ask";
   }
 }
+
+// --- Google Meet / Zoom / Teams: record this computer; or transcribe an uploaded recording
+
+async function startJob(ev, button, error, send) {
+  ev.preventDefault();
+  const b = $(button), label = b.textContent;
+  $(error).textContent = "";
+  b.disabled = true;
+  try {
+    if (S && BUSY.includes(S.bot.status)) throw new Error("A notetaker is already running; stop it first.");
+    await send(b);
+    location.hash = "#/live";
+  } catch (e) {
+    $(error).textContent = e instanceof TypeError ? "The upload didn't reach the app. Is it still running?" : e.message;
+  } finally {
+    b.disabled = false;
+    b.textContent = label;
+  }
+}
+
+for (const id of ["rec-lang", "up-lang"]) $(id).append(...[...$("lang").options].map(o => o.cloneNode(true)));
+$("record-form").addEventListener("submit", ev => startJob(ev, "record-button", "record-error",
+  () => api("/api/record", { lang: $("rec-lang").value })));
+$("upload-form").addEventListener("submit", ev => startJob(ev, "upload-button", "upload-error", b => {
+  const f = $("upload-file").files[0];
+  if (!f) { $("upload-file").focus(); throw new Error("Pick a recording first."); }
+  if (f.size > 4 * 1024 ** 3) throw new Error("That file is over 4 GB. Save just the audio and upload that.");
+  b.textContent = "Uploading…";
+  return api(`/api/upload?${new URLSearchParams({ name: f.name, lang: $("up-lang").value })}`, f);
+}));
 
 // --- wire up
 

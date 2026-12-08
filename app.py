@@ -2,7 +2,8 @@
 that sends the notetaker bot, schedules it, shows the live transcript, notes and talk time, and answers questions.
 
 The bot runs as its own process (`automeet.py join ... --stop-file F`), logging to meetings/.bots/<time>.log; the app
-reads that log for its state and asks it to leave by creating F. Stdlib only.
+reads that log for its state and asks it to leave by creating F. Recording this computer (`record`, for Google Meet,
+Zoom, Teams) and transcribing an uploaded file (`transcribe`) run the same way, one job at a time. Stdlib only.
 """
 import json
 import os
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 import webbrowser
 from datetime import datetime
@@ -27,6 +29,9 @@ STATIC = {"/": ("app.html", "text/html"), "/app.js": ("app.js", "text/javascript
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 MAX_BODY = 16 * 1024
+MAX_UPLOAD = 4 * 1024 ** 3  # a recording: 4 GB covers hours of video
+MEDIA = {".mp3", ".m4a", ".wav", ".aac", ".ogg", ".opus", ".flac", ".wma", ".amr", ".mp4", ".m4v", ".mov", ".mkv",
+         ".webm", ".avi", ".3gp"}
 STOP_GRACE = 20           # seconds the bot gets to leave and save after a stop request, then it's terminated
 LATE = 15 * 60            # a scheduled join this overdue (the app was closed) is skipped, not started late
 LANG = re.compile(r"[a-z]{2,3}")
@@ -43,24 +48,38 @@ class ApiError(Exception):
 
 def check_join(url, name, lang):
     """Clean, validated (room url, name, lang) or ValueError. Everything here ends up on a command line."""
-    if not all(isinstance(v, str) for v in (url, name, lang)):
-        raise ValueError("url, name and lang must be text")
+    if not all(isinstance(v, str) for v in (url, name)):
+        raise ValueError("url and name must be text")
     room = meetbot.jitsi_url(url, name).split("#")[0]  # also checks the name is 1-50 characters
-    if lang and not LANG.fullmatch(lang):
+    return room, name.strip(), check_lang(lang)
+
+
+def check_lang(lang):
+    if not isinstance(lang, str) or (lang and not LANG.fullmatch(lang)):
         raise ValueError("language must be empty (auto) or a 2-3 letter code like en")
-    return room, name.strip(), lang
+    return lang
 
 
-# --- The bot process
+# --- The bot process (and the other jobs: record this computer, transcribe a file)
+
+def lang_args(lang):
+    return ((["--lang", lang] if lang else [])
+            + (["--model", "onnx-community/whisper-small"] if lang == "hi" else []))  # base writes Hindi in Urdu script
+
 
 def join_command(url, name, lang, stop_file):
-    return ([sys.executable, "-u", "automeet.py", "join", url, "--name", name, "--stop-file", str(stop_file)]
-            + (["--lang", lang] if lang else []))
+    return [sys.executable, "-u", "automeet.py", "join", url, "--name", name, "--stop-file", str(stop_file)] + lang_args(lang)
+
+
+def local_command(cmd, lang, stop_file, file=None):
+    """`record` (this computer's mic + speakers) or `transcribe FILE`. FILE is always a path the app made."""
+    return ([sys.executable, "-u", "automeet.py", cmd] + ([str(file)] if file else [])
+            + ["--stop-file", str(stop_file)] + lang_args(lang))
 
 
 def new_state(**kw):
-    return {"status": "idle", "url": None, "name": None, "started": None, "transcript": None, "message": "",
-            "log": [], "warnings": [], "exit_code": None, **kw}
+    return {"status": "idle", "kind": "bot", "url": None, "name": None, "started": None, "transcript": None,
+            "message": "", "log": [], "warnings": [], "exit_code": None, **kw}
 
 
 def apply(st, line):
@@ -108,6 +127,18 @@ class BotManager:
 
     def start(self, url, name, lang=""):
         room, name, lang = check_join(url, name, lang)
+        self._spawn(lambda stop: self.command(room, name, lang, stop), url=room, name=name)
+
+    def record(self, lang=""):
+        lang = check_lang(lang)
+        self._spawn(lambda stop: local_command("record", lang, stop), kind="record", name="This computer")
+
+    def transcribe(self, file, label, lang=""):
+        lang = check_lang(lang)
+        self._spawn(lambda stop: local_command("transcribe", lang, stop, file), cleanup=file,
+                    kind="upload", name=label)
+
+    def _spawn(self, command, cleanup=None, **state):
         with self.lock:
             if self.busy():
                 raise Busy("a notetaker is already running; stop it first")
@@ -118,11 +149,11 @@ class BotManager:
             self.stop_file.unlink(missing_ok=True)
             with log.open("wb") as out:
                 self.proc = subprocess.Popen(
-                    self.command(room, name, lang, self.stop_file), cwd=HERE, stdout=out, stderr=subprocess.STDOUT,
+                    command(self.stop_file), cwd=HERE, stdout=out, stderr=subprocess.STDOUT,
                     env={**os.environ, "PYTHONIOENCODING": "utf-8"},  # names in any language, not the console codepage
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            self.st = new_state(status="starting", url=room, name=name, started=time.time())
-            threading.Thread(target=self._read, args=(self.proc, log), daemon=True).start()
+            self.st = new_state(status="starting", started=time.time(), **state)
+            threading.Thread(target=self._read, args=(self.proc, log, cleanup), daemon=True).start()
 
     def stop(self):
         with self.lock:
@@ -148,7 +179,7 @@ class BotManager:
         with self.lock:
             apply(self.st, line)
 
-    def _read(self, proc, log):
+    def _read(self, proc, log, cleanup=None):
         """Follow the log as the bot writes it; whole lines only."""
         buf = b""
         with log.open("rb") as f:
@@ -163,6 +194,11 @@ class BotManager:
                     break
                 else:
                     time.sleep(0.2)
+        if cleanup:  # the app's own copy of an uploaded recording: the transcript is what's kept
+            try:
+                Path(cleanup).unlink(missing_ok=True)
+            except OSError:
+                pass
         with self.lock:
             finish(self.st, proc.returncode)
 
@@ -330,6 +366,9 @@ def post(srv, path, body):
             return {"scheduled": srv.schedule.add(body.get("url"), body.get("name"), lang, at)}
         srv.bots.start(body.get("url"), body.get("name"), lang)
         return {"started": True}
+    if path == "/api/record":
+        srv.bots.record(body.get("lang") or "")
+        return {"started": True}
     if path == "/api/stop":
         if not srv.bots.stop():
             raise ApiError(409, "no notetaker is running")
@@ -392,7 +431,56 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / fname).read_bytes(), ctype)
         self.handle_api(lambda: self.guard() or get(self.server, path))
 
+    def upload(self, query):
+        """POST /api/upload?name=meeting.mp3&lang=en, body = the file's bytes. Streamed to disk, never into memory."""
+        self.close_connection = True  # a refused big body stays unread; never reuse this connection
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise ApiError(400, "bad Content-Length") from None
+        q = urllib.parse.parse_qs(query)
+        label = Path(q.get("name", [""])[0]).name.strip()[:100]
+        ext = Path(label).suffix.lower()
+        bots = self.server.bots
+        try:
+            self.guard()
+            if self.headers.get("X-Automeet") != "1" or \
+                    self.headers.get("Content-Type", "").split(";")[0].strip() != "application/octet-stream":
+                raise ApiError(403, "forbidden")
+            if not 0 < n <= MAX_UPLOAD:
+                raise ApiError(413, "the recording must be under 4 GB")
+            if ext not in MEDIA:
+                raise ApiError(400, "pick an audio or video file (" + ", ".join(sorted(MEDIA)) + ")")
+            lang = check_lang(q.get("lang", [""])[0])
+            if bots.busy():  # checked before a long upload; start() checks again
+                raise Busy("a notetaker is already running; stop it first")
+        except Exception:
+            if 0 < n <= 1 << 20:  # small: read it, or Windows resets the socket and the answer is lost
+                self.rfile.read(n)
+            raise
+        up = self.server.dir / ".uploads"
+        up.mkdir(exist_ok=True)
+        dest = up / f"{datetime.now():%Y-%m-%d_%H%M%S}{ext}"  # our name: the user's never reaches a command line
+        try:
+            with dest.open("wb") as f:
+                left = n
+                while left:
+                    piece = self.rfile.read(min(left, 1 << 20))
+                    if not piece:
+                        raise ApiError(400, "the upload was cut off")
+                    f.write(piece)
+                    left -= len(piece)
+            bots.transcribe(dest, label, lang)
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+        return {"started": True}
+
     def do_POST(self):
+        path, _, query = self.path.partition("?")
+        if path == "/api/upload":
+            return self.handle_api(lambda: self.upload(query))
+
         def run():
             try:
                 n = int(self.headers.get("Content-Length") or 0)

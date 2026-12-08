@@ -9,6 +9,7 @@ import argparse
 import os
 import queue
 import re
+import subprocess
 import threading
 import time
 import zlib
@@ -149,23 +150,96 @@ def load_asr(model_name):
     return onnx_asr.load_model(model_name)
 
 
-def start_transcript(model, lang, room=None):
-    """Create meetings/<date>.md and start the Whisper worker. Feed it (t0, speaker, audio); put None to finish."""
+def start_transcript(model, lang, room=None, t_start=None):
+    """Create meetings/<date>.md and start the Whisper worker. Feed it (t0, speaker, audio); put None to finish.
+    t0 is a clock time, or seconds into the recording when t_start=0."""
     OUT_DIR.mkdir(exist_ok=True)
     started = datetime.now()
     path = OUT_DIR / f"{started:%Y-%m-%d_%H%M%S}.md"
     room_line = f"Room: {room}\n\n" if room else ""
     path.write_text(f"# Meeting {started:%Y-%m-%d %H:%M}\n\n{room_line}## Transcript\n\n", encoding="utf-8")
     q = queue.Queue()
-    worker = threading.Thread(target=transcribe_worker, args=(model, q, path, started.timestamp(), lang))
+    worker = threading.Thread(target=transcribe_worker, args=(model, q, path, started.timestamp() if t_start is None else t_start, lang))
     worker.start()
     return q, path, worker
 
 
-def record(model_name, lang):
+def stop_requested(stop_file) -> bool:
+    """The app asks a job to stop by creating this file (Windows can't send Ctrl+C to a child reliably)."""
+    if not stop_file or not Path(stop_file).exists():
+        return False
+    Path(stop_file).unlink(missing_ok=True)
+    print("Leaving: stopped from the app.")
+    return True
+
+
+def decode(file) -> np.ndarray:
+    """Any audio or video file -> 16 kHz mono float32, via ffmpeg."""
+    src = Path(file).resolve()  # absolute, so a name starting with "-" can't pass as an ffmpeg option
+    if not src.is_file():
+        raise SystemExit(f"[error] No such file: {file}")
+    try:
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", str(RATE),
+                            "-f", "s16le", "-"], capture_output=True)
+    except FileNotFoundError:
+        raise SystemExit("[error] ffmpeg is needed to read recordings: winget install Gyan.FFmpeg, then reopen "
+                         "the terminal or app.") from None
+    if r.returncode or not r.stdout:
+        raise SystemExit(f"[error] Could not read the audio in {src.name}: "
+                         f"{r.stderr.decode(errors='replace').strip()[-300:] or 'no audio track'}")
+    # ponytail: whole file in memory (~230 MB per hour). Stream ffmpeg's output in pieces if 3 h+ files matter.
+    return np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768
+
+
+def split(audio: np.ndarray):
+    """Cut a whole recording into (start seconds, chunk) the way Source cuts live audio: at a pause once past
+    MIN_CHUNK, always at MAX_CHUNK. Chunks with under MIN_SPEECH of voice are dropped."""
+    f = RATE // 10  # 0.1 s frames
+    n = len(audio) // f
+    frames = audio[:n * f].reshape(n, f) * 32768
+    loud = np.sqrt(np.mean(frames * frames, axis=1)) >= SILENCE_RMS
+    cuts, start, quiet = [], 0, 0
+    for i in range(n):
+        quiet = 0 if loud[i] else quiet + 1
+        dur = (i + 1 - start) / 10
+        if dur >= MAX_CHUNK or (dur >= MIN_CHUNK and quiet >= PAUSE * 10):
+            cuts.append((start, i + 1))
+            start = i + 1
+    cuts.append((start, None))  # the rest, including any part-frame at the end
+    out = []
+    for s, e in cuts:
+        if loud[s:e].sum() / 10 >= MIN_SPEECH:
+            s += int(np.argmax(loud[s:e]))  # start at the first voice: right timestamp, no lead-in silence for Whisper
+            out.append((s / 10, audio[s * f:e * f if e else None]))
+    return out
+
+
+def transcribe_file(file, model_name, lang, stop_file=None):
+    """Transcribe a recording (any format ffmpeg reads). One mixed track, so every line is "Speaker"."""
+    audio = decode(file)  # before loading the model: a bad file fails fast
+    chunks = split(audio)
+    print(f"  [in_call] {len(audio) / RATE / 60:.1f} min of audio, {len(chunks)} parts with speech.")
+    q, path, worker = start_transcript(load_asr(model_name), lang, t_start=0)
+    print(f"Transcribing to {path}")
+    try:
+        for t0, a in chunks:
+            if stop_requested(stop_file):
+                break
+            q.put((t0, "Speaker", a))
+            while q.qsize() > 1:  # feed as Whisper goes, so a stop takes effect within one part
+                time.sleep(0.1)
+    finally:
+        q.put(None)
+        worker.join()
+    print(f"Transcript saved: {path}")
+    return path
+
+
+def record(model_name, lang, stop_file=None):
     import pyaudiowpatch as pyaudio
 
     q, path, worker = start_transcript(load_asr(model_name), lang)
+    print(f"Transcribing to {path}")
     try:
         with pyaudio.PyAudio() as p:
             sources = [Source(n, d) for n, d in find_devices(p, pyaudio).items()]
@@ -174,11 +248,13 @@ def record(model_name, lang):
                               stream_callback=s.callback) for s in sources]
             for s in sources:
                 print(f"  {s.name:6} <- {s.dev['name']}")
-            print("Recording. Press Ctrl+C to stop.\n")
+            print("  [in_call] Recording this computer: your mic is You, your speakers are Others. Ctrl+C stops.\n")
             t_rec, checked = time.time(), False
             try:
                 while True:
                     time.sleep(0.1)
+                    if stop_requested(stop_file):
+                        break
                     for s in sources:
                         s.cut(q)
                     if not checked and time.time() - t_rec > 10:
@@ -202,19 +278,22 @@ def record(model_name, lang):
 
 def cli():
     ap = argparse.ArgumentParser(description="Record, transcribe and take AI notes of a meeting on this laptop.")
-    ap.add_argument("command", nargs="?", default="record", choices=["record", "notes", "join", "serve", "ask", "app"],
-                    help="record: record mic+speakers, then write notes (default). notes: (re)write notes for a file. "
+    ap.add_argument("command", nargs="?", default="record", choices=["record", "notes", "join", "transcribe", "serve", "ask", "app"],
+                    help="record: record mic+speakers (any call app: Google Meet, Zoom, Teams), then write notes "
+                         "(default). transcribe: transcribe a recording file, then write notes. "
+                         "notes: (re)write notes for a file. "
                          "join: send the notetaker bot into a Jitsi room (meet.jit.si). "
                          "serve: browse meetings at http://127.0.0.1:8765. ask: ask a question about past meetings. "
                          "app: the automeet app window (send the bot, live transcript, notes, ask)")
     ap.add_argument("file", nargs="?", help="for 'notes': meeting file (default: newest in meetings/). "
                                             "for 'join': the room link, e.g. https://meet.jit.si/OurFridayCall. "
+                                            "for 'transcribe': the recording (mp3, m4a, wav, mp4, ...). "
                                             "for 'ask': the question, in quotes")
     ap.add_argument("--name", default="Automeet Notetaker", help="for 'join': the bot's name in the call")
     ap.add_argument("--model", default="whisper-base",
                     help="onnx-asr model name (default whisper-base; nemo-parakeet-tdt-0.6b-v3 = better European langs)")
     ap.add_argument("--lang", default=None, help="language code, e.g. en or hi (default: auto-detect)")
-    ap.add_argument("--stop-file", help="for 'join': leave the call (like Ctrl+C) when this file appears")
+    ap.add_argument("--stop-file", help="for 'join', 'record', 'transcribe': stop (like Ctrl+C) when this file appears")
     ap.add_argument("--no-window", action="store_true", help="for 'app': only start the server, open no window")
     return ap
 
@@ -265,7 +344,12 @@ if __name__ == "__main__":
         except notes.NotesError as e:
             raise SystemExit(f"[error] {e}")
     else:
-        path = record(args.model, args.lang)
+        if args.command == "transcribe":
+            if not args.file:
+                raise SystemExit("Usage: python automeet.py transcribe path\\to\\meeting.mp3")
+            path = transcribe_file(args.file, args.model, args.lang, args.stop_file)
+        else:
+            path = record(args.model, args.lang, args.stop_file)
         try:
             notes.write_notes(path)
         except notes.NotesError as e:  # the transcript is already saved; notes can be rerun later

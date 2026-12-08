@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -501,12 +502,106 @@ def test_stop_file():
         assert meetbot.stop_requested(f) and not f.exists() and not meetbot.stop_requested(f)
 
 
+def test_split():
+    sec = lambda n, loud: np.sin(np.arange(int(n * 16000)) / 3) * 0.1 if loud else np.zeros(int(n * 16000))
+    audio = np.concatenate([sec(2, 0), sec(5, 1), sec(1, 0), sec(20, 1), sec(3, 0)]).astype(np.float32)
+    chunks = am.split(audio)
+    # cut 0.6 s into the first pause; the 20 s phrase at MAX_CHUNK, then at its pause; silent tail dropped.
+    # Each chunk starts at its first voice, so timestamps are when people spoke.
+    assert [t for t, _ in chunks] == [2.0, 8.0, 22.6]
+    assert [len(a) / 16000 for _, a in chunks] == [5.6, 14.6, 6.0]
+    assert am.split(np.zeros(16000 * 30, np.float32)) == [] and am.split(np.zeros(0, np.float32)) == []
+    assert len(am.split(sec(1.05, 1).astype(np.float32))[0][1]) == 16800       # the part-frame at the end is kept
+
+
+def test_decode():
+    import shutil
+    import wave
+    if not shutil.which("ffmpeg"):
+        return print("skip test_decode: ffmpeg not installed")
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "-call.wav"                                                  # a name that looks like an option
+        with wave.open(str(f), "wb") as w:
+            w.setnchannels(2), w.setsampwidth(2), w.setframerate(44100)
+            w.writeframes(np.full(44100 * 2, 8192, np.int16).tobytes())           # 1 s stereo, value 0.25
+        a = am.decode(f)
+        assert abs(len(a) - 16000) < 100 and abs(float(np.median(a)) - 0.25) < 0.01
+        (Path(d) / "junk.mp3").write_bytes(b"not audio")
+        for bad in ("junk.mp3", "missing.mp3"):
+            try:
+                am.decode(Path(d) / bad)
+                raise AssertionError("decoded junk")
+            except SystemExit as e:
+                assert str(e).startswith("[error]")
+
+
+FAKE_JOB = """import os, sys, time
+print('  [in_call] 1.0 min of audio, 3 parts with speech.')
+print('Transcribing to ' + os.path.join('meetings', '2026-12-02_110000.md'))
+print('[00:01] **Speaker:** hello')
+stop = sys.argv[sys.argv.index('--stop-file') + 1]
+end = time.time() + 30
+while not os.path.exists(stop) and time.time() < end:
+    time.sleep(0.05)
+os.remove(stop)
+print('Leaving: stopped from the app.')
+"""
+
+
+def upload(port, name, data=b"ID3fake", headers=None):
+    q = urllib.parse.urlencode({"name": name, "lang": "en"})
+    h = headers or {"X-Automeet": "1", "Content-Type": "application/octet-stream"}
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/upload?{q}", data=data, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def test_app_upload_and_record():
+    seen, real = [], app.local_command
+    app.local_command = lambda *a: seen.append(a) or [sys.executable, "-u", "-c", FAKE_JOB, *real(*a)[3:]]
+    try:
+        with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
+            assert upload(port, "call.mp3", headers=GOOD)[0] == 403                    # JSON type: not an upload
+            assert upload(port, "call.mp3", headers={"Content-Type": "application/octet-stream"})[0] == 403
+            assert upload(port, "notes.exe")[0] == 400 and upload(port, "call.mp3", b"")[0] == 413
+            assert not seen
+            status, _ = upload(port, "..\\..\\Team call.MP3", b"x" * 3_000_000)          # 3 MB, streamed
+            assert status == 200
+            cmd, lang, stop, file = seen[-1]
+            assert cmd == "transcribe" and lang == "en" and file.parent.name == ".uploads" and file.suffix == ".mp3"
+            assert file.stat().st_size == 3_000_000 and "Team" not in str(file)       # our name, never the user's
+            wait_for(lambda: srv.bots.state()["status"] == "in_call")
+            st = srv.bots.state()
+            assert st["kind"] == "upload" and st["name"] == "Team call.MP3" and st["transcript"] == "2026-12-02_110000.md"
+            assert upload(port, "other.wav")[0] == 409                                # one job at a time
+            assert call(port, "/api/stop", {})[0] == 200
+            wait_for(lambda: srv.bots.state()["status"] == "done")
+            assert not file.exists()                                                  # the app's copy is removed
+
+            assert call(port, "/api/record", {"lang": "e n"})[0] == 400
+            assert call(port, "/api/record", {"lang": "hi"})[0] == 200
+            assert seen[-1][:2] == ("record", "hi") and srv.bots.state()["kind"] == "record"
+            wait_for(lambda: srv.bots.state()["status"] == "in_call")
+            srv.bots.stop()
+            wait_for(lambda: srv.bots.state()["status"] == "done")
+    finally:
+        app.local_command = real
+    cmd = real("transcribe", "hi", "x.stop", Path("u/1.mp3"))
+    assert cmd[3:] == ["transcribe", str(Path("u/1.mp3")), "--stop-file", "x.stop", "--lang", "hi",
+                       "--model", "onnx-community/whisper-small"]
+    args = am.cli().parse_args(cmd[3:])
+    assert args.command == "transcribe" and args.file == str(Path("u/1.mp3")) and args.stop_file == "x.stop"
+
+
 if __name__ == "__main__":
     for t in (test_resample, test_cut, test_clean, test_load_env, test_chunk, test_render,
               test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_jitsi_url, test_classify,
               test_plausible, test_speakers, test_load_meetings, test_library_html, test_library_rejects_bad_paths,
               test_library_server, test_ask, test_app_csrf, test_app_bad_files, test_app_hides_key_values,
               test_bot_log_parsing, test_bot_start_stop, test_scheduler, test_notes_refused_while_live,
-              test_stop_file):
+              test_stop_file, test_split, test_decode, test_app_upload_and_record):
         t()
         print("ok", t.__name__)

@@ -221,6 +221,9 @@ button:disabled { opacity: .4; cursor: default; }
 .card { background: var(--surface); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); min-width: 0; }
 .card-title { font-size: 17px; letter-spacing: -.01em; margin-bottom: 10px; }
 .home-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin: 28px 0 36px; align-items: start; }
+.other-heading { margin: 0 4px 10px; }
+.other-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin: 0 0 36px; align-items: start; }
+.send .card-title + .hint { margin: 0 0 8px; }
 .side-stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 
 /* Send form as grouped rows: label left, filled field right, hairlines between */
@@ -366,7 +369,7 @@ button:disabled { opacity: .4; cursor: default; }
 #answer-model { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--sep); }
 
 @media (max-width: 1000px) {
-  .home-grid, .split { grid-template-columns: minmax(0, 1fr); }
+  .home-grid, .split, .other-grid { grid-template-columns: minmax(0, 1fr); }
   .how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notes .wide { grid-column: auto; }
   #live-transcript { height: 60vh; }

@@ -29,7 +29,7 @@ flowchart LR
 
 ## Setup (Windows 10/11, once)
 
-Needs Python 3.12 and Google Chrome.
+Needs Python 3.12 and Google Chrome. Uploading recordings also needs ffmpeg (`winget install Gyan.FFmpeg`).
 
 ```
 python -m venv .venv
@@ -52,6 +52,12 @@ Double-click **`Automeet.bat`** (or run `.venv\Scripts\python automeet.py app`).
 
 - **Send notetaker:** paste the room link, pick the bot's name and language (English by default), and send it now or
   at a set time (**Join at**; the app must be open then).
+- **Google Meet, Zoom or Teams** (they block bots): **Record this computer**. Join the call yourself on this laptop;
+  your mic is transcribed as "You" and whatever your speakers play as "Others". Wear headphones, or your mic also
+  picks up the others. Press **Stop and save** when the call ends.
+- **Upload a recording:** any audio or video file of a meeting (mp3, m4a, wav, mp4, webm..., up to 4 GB), such as a
+  Zoom or Meet recording. It's one mixed track, so lines are marked "Speaker". The app's copy of the file is deleted
+  once it's transcribed.
 - **Live:** the transcript as people talk, a color per speaker, talk time per person, and a **Stop** button
   (it still saves the transcript and writes the notes).
 - **Meetings** (left): every meeting, searchable. Each shows its notes as cards (action items you can tick), talk
@@ -65,7 +71,8 @@ Double-click **`Automeet.bat`** (or run `.venv\Scripts\python automeet.py app`).
 .venv\Scripts\python automeet.py notes                 # (re)write notes for the newest meeting
 .venv\Scripts\python automeet.py ask "what did Kabir promise?"
 .venv\Scripts\python automeet.py serve                 # read-only meeting library at http://127.0.0.1:8765
-.venv\Scripts\python automeet.py record                # no bot: record this laptop's mic + speakers (any app)
+.venv\Scripts\python automeet.py record                # no bot: record this laptop's mic + speakers (Meet, Zoom...)
+.venv\Scripts\python automeet.py transcribe call.m4a   # transcribe a recording file, then write notes
 ```
 
 See [examples/](examples/) for what a finished meeting file looks like (a made-up call).
@@ -80,12 +87,15 @@ See [examples/](examples/) for what a finished meeting file looks like (a made-u
 
 ## Limits
 
-- **Jitsi Meet only** (meet.jit.si). Google Meet refuses automated guests, and getting around that is out of scope;
-  see [PLAN.md](PLAN.md) for the history.
+- **The bot is Jitsi Meet only** (meet.jit.si). Google Meet refuses automated guests, and getting around that is out
+  of scope; see [PLAN.md](PLAN.md) for the history. For Meet, Zoom or Teams use **Record this computer** or upload
+  the recording: both give "You"/"Others" or "Speaker" instead of each person's name.
 - **One bot at a time.** If you close the app while a bot is in a call, the bot keeps going until the call ends.
 - Jitsi starts guests muted, and someone who never unmutes is never transcribed.
 - Whisper can mishear words, and on noise it sometimes invents text. Known stock phrases, repetition loops and
-  noise-only clips are filtered out. Pick the meeting's language rather than Auto-detect.
+  noise-only clips are filtered out. Pick the meeting's language rather than Auto-detect. For Hindi, choose Hindi and use a bigger model
+  (`--model onnx-community/whisper-small`; `whisper-base` writes Urdu script).
+- Same laptop as the bot? Its browser is muted, so your mic won't pick up the call (headphones still help).
 - Free AI tiers get busy. If the best model is overloaded, a lighter one takes over, which can take a minute.
 - Edit `.env`? Restart the app.
 

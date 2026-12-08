@@ -91,6 +91,36 @@
           </div>
         </div>
 
+        <h3 class="eyebrow other-heading">Not on Jitsi?</h3>
+        <div class="other-grid">
+          <form id="record-form" class="card send" novalidate>
+            <h3 class="card-title">Google Meet, Zoom or Teams</h3>
+            <p class="hint">Those block bots, so record this laptop instead. Join the call here yourself: your mic is
+              transcribed as “You” and what your speakers play as “Others”. Wear headphones so the two don't mix.</p>
+            <div class="field">
+              <label for="rec-lang">Language</label>
+              <select id="rec-lang"></select>
+            </div>
+            <p id="record-error" class="error" role="alert"></p>
+            <button id="record-button" class="primary" type="submit">Record this computer</button>
+          </form>
+          <form id="upload-form" class="card send" novalidate>
+            <h3 class="card-title">Upload a recording</h3>
+            <p class="hint">An audio or video file of a meeting, like a Zoom or Meet recording (mp3, m4a, wav, mp4,
+              webm…). It's one mixed track, so lines are marked “Speaker”.</p>
+            <div class="field">
+              <label for="upload-file">File</label>
+              <input id="upload-file" type="file" accept="audio/*,video/*,.m4a,.mkv,.opus,.amr">
+            </div>
+            <div class="field">
+              <label for="up-lang">Language</label>
+              <select id="up-lang"></select>
+            </div>
+            <p id="upload-error" class="error" role="alert"></p>
+            <button id="upload-button" class="primary" type="submit">Transcribe recording</button>
+          </form>
+        </div>
+
         <section class="how" aria-labelledby="how-heading">
           <h3 id="how-heading" class="eyebrow">How it works</h3>
           <ol>

@@ -11,7 +11,7 @@ import urllib.parse
 import wave
 from pathlib import Path
 
-from automeet import Source, load_asr, start_transcript
+from automeet import Source, load_asr, start_transcript, stop_requested
 
 HERE = Path(__file__).parent
 PROFILE = HERE / ".bot-profile"
@@ -124,14 +124,6 @@ MESSAGES = {
 }
 
 
-def stop_requested(stop_file) -> bool:
-    """The app asks the bot to leave by creating this file (Windows can't send Ctrl+C to a child reliably)."""
-    if not stop_file or not Path(stop_file).exists():
-        return False
-    Path(stop_file).unlink(missing_ok=True)
-    return True
-
-
 def join(link: str, name: str = BOT_NAME, model_name: str = "whisper-base", lang=None, stop_file=None):
     """Join the room, transcribe each participant until the meeting ends, the bot is removed, it's alone for
     ALONE_SECONDS, Ctrl+C, or stop_file appears. Returns (how it finished, transcript path or None if it never got in)."""
@@ -145,6 +137,7 @@ def join(link: str, name: str = BOT_NAME, model_name: str = "whisper-base", lang
     PROFILE.mkdir(exist_ok=True)
     args = ["--lang=en-US", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
             "--autoplay-policy=no-user-gesture-required",
+            "--mute-audio",  # the bot taps audio.js, never needs the speakers; else your mic hears the call = echo
             f"--use-file-for-fake-audio-capture={silent_wav(PROFILE / 'silence.wav')}"]
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(PROFILE, channel="chrome", headless=False,
@@ -156,8 +149,7 @@ def join(link: str, name: str = BOT_NAME, model_name: str = "whisper-base", lang
             print(f"Opening https://meet.jit.si/{room} as '{name}' ...")
             page.goto(url)
             while True:
-                if stop_requested(stop_file):
-                    print("Leaving: stopped from the app.")
+                if stop_requested(stop_file):  # prints "Leaving: stopped from the app."
                     return "left", path
                 state = state_of(page, room)
                 if state != last:
