@@ -37,7 +37,7 @@ Those calls are covered the round-about way instead (Phase 7): record this lapto
 | 5 | "Impressive" layer: library page, live notes, ask-your-meetings | in progress: library page and ask done 2026-12-02 (ask not yet run on a real key) |
 | 6 | Polish: README, demo, architecture diagram | done 2026-12-02 (screenshots instead of a GIF) |
 | App | One window for everything: send/schedule the bot, live transcript, notes, ask | done 2026-12-02 (two real Jitsi calls sent and watched from the app) |
-| 7 | Meet/Zoom/Teams by recording this laptop; transcribe an uploaded recording | done 2026-12-08 (upload live; record-from-app not run live) |
+| 7 | Meet/Zoom/Teams by recording this laptop; transcribe an uploaded recording | done 2026-12-08 (both live-tested in the app) |
 
 Do phases in order. Each phase ends with its **Done when** checks passing and a commit.
 
@@ -282,8 +282,20 @@ the meeting runs in the user's own app, and automeet listens on the laptop or re
 - [x] Live: made-up 2-voice TTS clip as m4a via CLI: 3 lines, timestamps 00:03/00:06/00:10, notes written (Gemini
   3.8-flash timed out, lite took over). In the app: a file put into the upload card → upload → Live "Transcribing" →
   done → "notes skipped" on silence; `.uploads` emptied. Test meetings deleted afterwards.
-- [ ] Not run live: **Record this computer** from the app (would record the room's mic); the `record` loop itself is
-  unchanged apart from the stop-file check.
+- [x] Live QA round (2026-12-08, app running with keys blanked so notes skip): uploads 20/20 via a script sending
+  the browser's exact request: junk `.mp3` and a video with no audio fail with a clear `[error]`; an mp4 with speech
+  and an accented name gives 3 lines at 00:03/00:06/00:10; Stop mid-way through a 3 min file finishes in 1.6 s with
+  the partial transcript; a second upload or a record while busy gets 409 and leaves no file; an upload cut off
+  mid-body leaves no file and the server keeps going; a foreign Host or a missing `X-Automeet` gets 403; `.uploads`
+  empty after every job. **Record this computer** clicked in the app with TTS on the speakers: both sentences word
+  for word as "Others", Stop → done, exit 0, in 1 s.
+- [x] Bugs found by review/QA and fixed: two uploads in the same second shared a file name (the loser's cleanup
+  could delete the winner's file; names now get a random suffix); Stop while notes were being written got the
+  process killed 20 s later (transcribe now prints a `Leaving:` line once all parts are queued, so the app treats
+  it as leaving); `split()` copied the audio twice more (~460 MB per hour; now `einsum` on a view); ffmpeg errors
+  were cut mid-word and named the app's copy; a closed window mid-upload printed a traceback; the Stop prompt said
+  "leaves the call" for recordings and uploads.
+- Gotcha: the room's mic is "You" even without a call: anyone talking near the laptop is transcribed.
 - [ ] Not done: speaker names in uploads (needs a diarization model, e.g. pyannote: heavy, wants a HF token).
 
 ## Later (not now): hosting

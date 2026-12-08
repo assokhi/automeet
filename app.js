@@ -294,7 +294,8 @@ async function refreshLive() {
 }
 
 async function stopBot() {
-  if (!confirm("Stop the notetaker? It leaves the call, saves the transcript and writes the notes.")) return;
+  const what = { record: "It stops recording", upload: "It stops transcribing" }[S.bot.kind] || "It leaves the call";
+  if (!confirm(`Stop the notetaker? ${what}, saves the transcript and writes the notes.`)) return;
   $("stop-button").disabled = true;
   try { await api("/api/stop", {}); } catch (e) { alert(e.message); }
   $("stop-button").disabled = false;

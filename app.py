@@ -460,7 +460,8 @@ class Handler(BaseHTTPRequestHandler):
             raise
         up = self.server.dir / ".uploads"
         up.mkdir(exist_ok=True)
-        dest = up / f"{datetime.now():%Y-%m-%d_%H%M%S}{ext}"  # our name: the user's never reaches a command line
+        # Our name, unique even for two uploads in one second; the user's name never reaches a command line.
+        dest = up / f"{datetime.now():%Y-%m-%d_%H%M%S}_{uuid.uuid4().hex[:8]}{ext}"
         try:
             with dest.open("wb") as f:
                 left = n
@@ -479,7 +480,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path, _, query = self.path.partition("?")
         if path == "/api/upload":
-            return self.handle_api(lambda: self.upload(query))
+            try:
+                return self.handle_api(lambda: self.upload(query))
+            except ConnectionError:  # the window closed mid-upload: the file is already removed, nobody to answer
+                return
 
         def run():
             try:

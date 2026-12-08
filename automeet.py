@@ -185,8 +185,9 @@ def decode(file) -> np.ndarray:
         raise SystemExit("[error] ffmpeg is needed to read recordings: winget install Gyan.FFmpeg, then reopen "
                          "the terminal or app.") from None
     if r.returncode or not r.stdout:
-        raise SystemExit(f"[error] Could not read the audio in {src.name}: "
-                         f"{r.stderr.decode(errors='replace').strip()[-300:] or 'no audio track'}")
+        why = ("it has no audio track" if not r.stdout and (r.returncode == 0 or b"any stream" in r.stderr)
+               else (r.stderr.decode(errors="replace").strip().splitlines() or ["unknown"])[-1])
+        raise SystemExit(f"[error] Could not read the audio in this file: {why[-200:]}")
     # ponytail: whole file in memory (~230 MB per hour). Stream ffmpeg's output in pieces if 3 h+ files matter.
     return np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768
 
@@ -196,8 +197,8 @@ def split(audio: np.ndarray):
     MIN_CHUNK, always at MAX_CHUNK. Chunks with under MIN_SPEECH of voice are dropped."""
     f = RATE // 10  # 0.1 s frames
     n = len(audio) // f
-    frames = audio[:n * f].reshape(n, f) * 32768
-    loud = np.sqrt(np.mean(frames * frames, axis=1)) >= SILENCE_RMS
+    frames = audio[:n * f].reshape(n, f)  # a view: einsum squares and sums without copying hours of audio
+    loud = np.sqrt(np.einsum("ij,ij->i", frames, frames) / f) * 32768 >= SILENCE_RMS
     cuts, start, quiet = [], 0, 0
     for i in range(n):
         quiet = 0 if loud[i] else quiet + 1
@@ -228,6 +229,8 @@ def transcribe_file(file, model_name, lang, stop_file=None):
             q.put((t0, "Speaker", a))
             while q.qsize() > 1:  # feed as Whisper goes, so a stop takes effect within one part
                 time.sleep(0.1)
+        else:  # tells the app we're past stopping: a Stop now would kill us mid-notes
+            print("Leaving: transcribed, finishing the last part and writing notes.")
     finally:
         q.put(None)
         worker.join()
