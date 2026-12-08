@@ -1,4 +1,4 @@
-// automeet app UI. Vanilla JS, no build. Meeting text is untrusted (it's whatever people said): it only ever
+// actionmic app UI. Vanilla JS, no build. Meeting text is untrusted (it's whatever people said): it only ever
 // reaches the page through textContent / createElement, never innerHTML.
 "use strict";
 
@@ -64,7 +64,7 @@ async function api(path, body) {
   const raw = body instanceof Blob;   // an uploaded recording goes as its bytes
   const opts = body === undefined ? {} : {
     method: "POST", body: raw ? body : JSON.stringify(body),
-    headers: { "X-Automeet": "1", "Content-Type": raw ? "application/octet-stream" : "application/json" },
+    headers: { "X-Actionmic": "1", "Content-Type": raw ? "application/octet-stream" : "application/json" },
   };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
@@ -98,7 +98,7 @@ async function poll() {
     if (view === "meeting") await refreshMeeting();
     if (view === "live") await refreshLive();
   } catch (e) {
-    setPill("failed", "The app server stopped. Restart Automeet.");
+    setPill("failed", "The app server stopped. Restart Actionmic.");
   }
   setTimeout(poll, POLL_MS);
 }
@@ -433,7 +433,7 @@ function renderNotes(m) {
     let list;
     if (name === "Action items") {
       list = el("ul", { class: "tasks" }, ...items.map((it, i) => {
-        const key = `automeet:done:${m.file}:${i}`;
+        const key = `actionmic:done:${m.file}:${i}`;
         const box = el("input", { type: "checkbox" });
         box.checked = localStorage.getItem(key) === "1";
         box.addEventListener("change", () => box.checked ? localStorage.setItem(key, "1") : localStorage.removeItem(key));

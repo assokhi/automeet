@@ -86,7 +86,7 @@ def chat(provider, model, messages):
             "response_format": {"type": "json_object"}, **p["extra"]}
     req = urllib.request.Request(p["url"], json.dumps(body).encode(), {
         "Authorization": f"Bearer {os.environ[p['key']]}", "Content-Type": "application/json",
-        "User-Agent": "automeet"})
+        "User-Agent": "actionmic"})
     tries = 3  # ~15 s of retries, then the next model takes over
     for attempt in range(tries):
         try:
@@ -212,7 +212,7 @@ def write_notes(path):
         except NotesError as e:
             print(f"[warn] {' '.join(str(e).split())[:200]}")  # one line: the app shows only the first
     else:
-        raise NotesError("every provider failed; the transcript is unchanged. Rerun: python automeet.py notes")
+        raise NotesError("every provider failed; the transcript is unchanged. Rerun: python actionmic.py notes")
     out = f"{head}\n\n{render(notes, f'{provider}/{model}')}\n\n## Transcript{body}".lstrip()
     tmp = path.with_suffix(".tmp")
     tmp.write_text(out, encoding="utf-8")

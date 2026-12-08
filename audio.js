@@ -3,7 +3,7 @@
 //   window.onAudio(participantId, displayName, base64Pcm)
 // It never plays anything and never sends anything into the call. Jitsi-specific reads are the first two helpers.
 (() => {
-  if (window.__automeetTap) return "already running";
+  if (window.__actionmicTap) return "already running";
 
   const remoteAudioTracks = () => (APP.store.getState()["features/base/tracks"] || [])
     .filter(t => !t.local && t.mediaType === "audio" && t.jitsiTrack);
@@ -55,6 +55,6 @@
     }
   }
 
-  window.__automeetTap = setInterval(() => { try { scan(); } catch (e) { console.warn("automeet tap", e); } }, 1000);
+  window.__actionmicTap = setInterval(() => { try { scan(); } catch (e) { console.warn("actionmic tap", e); } }, 1000);
   return "started";
 })()

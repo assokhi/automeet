@@ -1,4 +1,4 @@
-"""automeet: record a meeting from your own laptop (mic + speakers), transcribe locally.
+"""actionmic: record a meeting from your own laptop (mic + speakers), transcribe locally.
 
 No bot joins the call: it records what your mic hears ("You") and what your speakers play ("Others"),
 so it works with Zoom, Google Meet, Teams, or anything else that makes sound. Windows only (WASAPI loopback).
@@ -346,12 +346,12 @@ def cli():
                          "notes: (re)write notes for a file. "
                          "join: send the notetaker bot into a Jitsi room (meet.jit.si). "
                          "serve: browse meetings at http://127.0.0.1:8765. ask: ask a question about past meetings. "
-                         "app: the automeet app window (send the bot, live transcript, notes, ask)")
+                         "app: the actionmic app window (send the bot, live transcript, notes, ask)")
     ap.add_argument("file", nargs="?", help="for 'notes': meeting file (default: newest in meetings/). "
                                             "for 'join': the room link, e.g. https://meet.jit.si/OurFridayCall. "
                                             "for 'transcribe': the recording (mp3, m4a, wav, mp4, ...). "
                                             "for 'ask': the question, in quotes")
-    ap.add_argument("--name", default="Automeet Notetaker", help="for 'join': the bot's name in the call")
+    ap.add_argument("--name", default="Actionmic Notetaker", help="for 'join': the bot's name in the call")
     ap.add_argument("--model", default="whisper-base",
                     help="onnx-asr model name (default whisper-base; nemo-parakeet-tdt-0.6b-v3 = better European langs)")
     ap.add_argument("--lang", default=None, help="language code, e.g. en or hi (default: auto-detect)")
@@ -382,7 +382,7 @@ if __name__ == "__main__":
     if args.command == "join":
         import meetbot
         if not args.file:
-            raise SystemExit("Usage: python automeet.py join https://meet.jit.si/YourRoomName")
+            raise SystemExit("Usage: python actionmic.py join https://meet.jit.si/YourRoomName")
         try:
             state, path = meetbot.join(args.file, args.name, args.model, args.lang, args.stop_file)
         except ValueError as e:
@@ -408,7 +408,7 @@ if __name__ == "__main__":
     else:
         if args.command == "transcribe":
             if not args.file:
-                raise SystemExit("Usage: python automeet.py transcribe path\\to\\meeting.mp3")
+                raise SystemExit("Usage: python actionmic.py transcribe path\\to\\meeting.mp3")
             path = transcribe_file(args.file, args.model, args.lang, args.stop_file)
         else:
             path = record(args.model, args.lang, args.stop_file)

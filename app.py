@@ -1,7 +1,7 @@
-"""app: the automeet app. A local page on http://127.0.0.1:8765 (this laptop only), opened as a Chrome app window,
+"""app: the actionmic app. A local page on http://127.0.0.1:8765 (this laptop only), opened as a Chrome app window,
 that sends the notetaker bot, schedules it, shows the live transcript, notes and talk time, and answers questions.
 
-The bot runs as its own process (`automeet.py join ... --stop-file F`), logging to meetings/.bots/<time>.log; the app
+The bot runs as its own process (`actionmic.py join ... --stop-file F`), logging to meetings/.bots/<time>.log; the app
 reads that log for its state and asks it to leave by creating F. Recording this computer (`record`, for Google Meet,
 Zoom, Teams) and transcribing an uploaded file (`transcribe`) run the same way, one job at a time. Stdlib only.
 """
@@ -68,12 +68,12 @@ def lang_args(lang):
 
 
 def join_command(url, name, lang, stop_file):
-    return [sys.executable, "-u", "automeet.py", "join", url, "--name", name, "--stop-file", str(stop_file)] + lang_args(lang)
+    return [sys.executable, "-u", "actionmic.py", "join", url, "--name", name, "--stop-file", str(stop_file)] + lang_args(lang)
 
 
 def local_command(cmd, lang, stop_file, file=None):
     """`record` (this computer's mic + speakers) or `transcribe FILE`. FILE is always a path the app made."""
-    return ([sys.executable, "-u", "automeet.py", cmd] + ([str(file)] if file else [])
+    return ([sys.executable, "-u", "actionmic.py", cmd] + ([str(file)] if file else [])
             + ["--stop-file", str(stop_file)] + lang_args(lang))
 
 
@@ -475,7 +475,7 @@ class Handler(BaseHTTPRequestHandler):
         bots = self.server.bots
         try:
             self.guard()
-            if self.headers.get("X-Automeet") != "1" or \
+            if self.headers.get("X-Actionmic") != "1" or \
                     self.headers.get("Content-Type", "").split(";")[0].strip() != "application/octet-stream":
                 raise ApiError(403, "forbidden")
             if n <= 0:
@@ -529,7 +529,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(n)  # read even when refusing: answering unread leaves Windows to reset the socket
             self.guard()
             # A custom header + JSON type can't be sent cross-site without a CORS preflight, which we never grant.
-            if self.headers.get("X-Automeet") != "1" or \
+            if self.headers.get("X-Actionmic") != "1" or \
                     self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
                 raise ApiError(403, "forbidden")
             try:
@@ -575,7 +575,7 @@ def run(dir, port=8765, window=True):
     srv = make_server(dir, port)
     threading.Thread(target=srv.schedule.run, daemon=True).start()
     url = f"http://127.0.0.1:{port}/"
-    print(f"automeet app: {url}  (close this window or press Ctrl+C to quit)")
+    print(f"actionmic app: {url}  (close this window or press Ctrl+C to quit)")
     if window:
         open_window(url)
     try:

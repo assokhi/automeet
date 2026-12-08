@@ -1,17 +1,17 @@
-# automeet
+# actionmic
 
 **A meeting notetaker that runs on your own laptop.** Send a bot into a Jitsi Meet call. It writes down who said
 what, by name, and when the call ends it leaves AI notes: summary, decisions, action items with owners, details
 worth remembering, open questions. No server, no subscription. Speech is transcribed offline. Only the finished
 transcript goes to a free AI API for the notes.
 
-![Meeting notes in the automeet app](docs/app-meeting.png)
+![Meeting notes in the actionmic app](docs/app-meeting.png)
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[automeet app] -->|send notetaker| B[Bot: its own Chrome window<br/>joins meet.jit.si as a guest]
+  A[actionmic app] -->|send notetaker| B[Bot: its own Chrome window<br/>joins meet.jit.si as a guest]
   B -->|each participant's audio,<br/>separately, with their name| W[Whisper<br/>offline on this laptop]
   W -->|line by line| T[(meetings/date.md)]
   T -->|call ends| N[Free AI API<br/>Gemini / Groq / OpenRouter]
@@ -20,7 +20,7 @@ flowchart LR
 ```
 
 1. You start a room on [meet.jit.si](https://meet.jit.si) in your browser (log in once as moderator).
-2. In the app you paste the room link and click **Send notetaker**. "Automeet Notetaker" joins muted, camera off.
+2. In the app you paste the room link and click **Send notetaker**. "Actionmic Notetaker" joins muted, camera off.
    If the room's lobby is on, you admit it like any guest.
 3. It records each person's audio track on its own, so every line has the speaker's Jitsi name. Whisper turns it
    into text on your laptop, and each line is saved the moment it's transcribed.
@@ -46,7 +46,7 @@ The first run downloads the speech model (~150 MB).
 
 ### The app
 
-Double-click **`Automeet.bat`** (or run `.venv\Scripts\python automeet.py app`). It opens in its own window.
+Double-click **`Actionmic.bat`** (or run `.venv\Scripts\python actionmic.py app`). It opens in its own window.
 
 ![Sending the notetaker](docs/app-home.png)
 
@@ -69,12 +69,12 @@ Double-click **`Automeet.bat`** (or run `.venv\Scripts\python automeet.py app`).
 ### Command line
 
 ```
-.venv\Scripts\python automeet.py join https://meet.jit.si/YourRoom --lang en   # bot only, no app
-.venv\Scripts\python automeet.py notes                 # (re)write notes for the newest meeting
-.venv\Scripts\python automeet.py ask "what did Kabir promise?"
-.venv\Scripts\python automeet.py serve                 # read-only meeting library at http://127.0.0.1:8765
-.venv\Scripts\python automeet.py record                # no bot: record this laptop's mic + speakers (Meet, Zoom...)
-.venv\Scripts\python automeet.py transcribe call.m4a   # transcribe a recording file, then write notes
+.venv\Scripts\python actionmic.py join https://meet.jit.si/YourRoom --lang en   # bot only, no app
+.venv\Scripts\python actionmic.py notes                 # (re)write notes for the newest meeting
+.venv\Scripts\python actionmic.py ask "what did Kabir promise?"
+.venv\Scripts\python actionmic.py serve                 # read-only meeting library at http://127.0.0.1:8765
+.venv\Scripts\python actionmic.py record                # no bot: record this laptop's mic + speakers (Meet, Zoom...)
+.venv\Scripts\python actionmic.py transcribe call.m4a   # transcribe a recording file, then write notes
 ```
 
 See [examples/](examples/) for what a finished meeting file looks like (a made-up call).
@@ -107,7 +107,7 @@ See [examples/](examples/) for what a finished meeting file looks like (a made-u
 ## Tests
 
 ```
-.venv\Scripts\python test_automeet.py
+.venv\Scripts\python test_actionmic.py
 ```
 
 No network, microphone or browser needed.
@@ -116,9 +116,9 @@ No network, microphone or browser needed.
 
 | File | What it does |
 |---|---|
-| `app.py`, `app.html`, `app.js`, `app.css`, `Automeet.bat` | The app: local server, bot manager, scheduler, UI |
+| `app.py`, `app.html`, `app.js`, `app.css`, `Actionmic.bat` | The app: local server, bot manager, scheduler, UI |
 | `meetbot.py`, `audio.js` | The bot: joins Jitsi with Playwright; taps each participant's audio in the page |
-| `automeet.py` | CLI, audio chunking, Whisper transcription, the `record` mode |
+| `actionmic.py` | CLI, audio chunking, Whisper transcription, the `record` mode |
 | `notes.py` | AI notes through any OpenAI-compatible free API, with model and provider fallback |
 | `library.py` | Reads meeting files; the `serve` page; `ask` |
 | `PLAN.md` | Build plan, research, decisions and test results, phase by phase |

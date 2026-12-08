@@ -11,11 +11,11 @@ import urllib.parse
 import wave
 from pathlib import Path
 
-from automeet import Source, load_asr, start_transcript, stop_requested
+from actionmic import Source, load_asr, start_transcript, stop_requested
 
 HERE = Path(__file__).parent
 PROFILE = HERE / ".bot-profile"
-BOT_NAME = "Automeet Notetaker"
+BOT_NAME = "Actionmic Notetaker"
 JOIN_TIMEOUT = 600        # seconds to wait for a moderator / lobby admission before giving up
 MAX_MINUTES = 180         # hard cap on time in a call
 ALONE_SECONDS = 120       # leave after being the only one in the room this long
@@ -66,7 +66,7 @@ def classify(text: str, joined: bool, url_ok: bool = True) -> str:
 
 
 class Speakers:
-    """Routes PCM from audio.js to one automeet.Source per participant, so every line gets its speaker's name."""
+    """Routes PCM from audio.js to one actionmic.Source per participant, so every line gets its speaker's name."""
 
     def __init__(self):
         self.by_id, self.last_audio = {}, None
@@ -116,7 +116,7 @@ def leave(page):
 
 MESSAGES = {
     "waiting_moderator": "Waiting for the host: open the room in your browser and log in as moderator.",
-    "lobby": "In the lobby: admit 'Automeet Notetaker' from your Jitsi window.",
+    "lobby": "In the lobby: admit 'Actionmic Notetaker' from your Jitsi window.",
     "in_call": "In the call. Press Ctrl+C to make the bot leave.",
     "refused": "The bot was refused or removed by a moderator.",
     "ended": "The meeting ended or the bot left.",

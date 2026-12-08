@@ -1,4 +1,4 @@
-"""Run: python test_automeet.py  (no audio hardware, network or browser needed)"""
+"""Run: python test_actionmic.py  (no audio hardware, network or browser needed)"""
 import contextlib
 import io
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 import app
-import automeet as am
+import actionmic as am
 import library
 import meetbot
 import notes
@@ -131,7 +131,7 @@ def test_jitsi_url():
     for link in ("https://meet.jit.si/Our_Call-7", "meet.jit.si/Our_Call-7", "Our_Call-7",
                  " https://meet.jit.si/Our_Call-7#config.foo=1 ", "https://meet.jit.si/Our_Call-7?x=1"):
         url = meetbot.jitsi_url(link)
-        assert url.startswith("https://meet.jit.si/Our_Call-7#userInfo.displayName=%22Automeet%20Notetaker%22&"), link
+        assert url.startswith("https://meet.jit.si/Our_Call-7#userInfo.displayName=%22Actionmic%20Notetaker%22&"), link
         assert "config.startWithAudioMuted=true" in url and "config.foo" not in url and "x=1" not in url
     assert "%22Rahul%27s%20bot%22" in meetbot.jitsi_url("room1", "Rahul's bot")    # name is quoted, not injected
     for bad in ("https://evil.com/room1", "http://meet.jit.si/room1", "ab", "meet.jit.si/a/b", "room1 --flag",
@@ -324,7 +324,7 @@ def wait_for(cond, secs=20):
     raise AssertionError("timed out")
 
 
-GOOD = {"X-Automeet": "1", "Content-Type": "application/json"}
+GOOD = {"X-Actionmic": "1", "Content-Type": "application/json"}
 
 
 def call(port, path, body=None, headers=GOOD):
@@ -351,7 +351,7 @@ def app_server(d):
 def test_app_csrf():
     with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
         assert call(port, "/api/stop", {}, {"Content-Type": "application/json"})[0] == 403            # no header
-        assert call(port, "/api/stop", {}, {"X-Automeet": "1", "Content-Type": "text/plain"})[0] == 403
+        assert call(port, "/api/stop", {}, {"X-Actionmic": "1", "Content-Type": "text/plain"})[0] == 403
         assert call(port, "/api/stop", {}, {**GOOD, "Host": "evil.example"})[0] == 403          # DNS rebinding
         assert call(port, "/api/stop", {})[0] == 409                                              # allowed; no bot
         status, body = call(port, "/api/join", {"url": "https://evil.com/x", "name": "Bot", "lang": ""})
@@ -421,7 +421,7 @@ def test_bot_start_stop():
     with tempfile.TemporaryDirectory() as d:
         bots = app.BotManager(d, command=fake_command)
         assert not bots.stop()                                                        # nothing to stop
-        bots.start("https://meet.jit.si/Our_Call-7", "Automeet Notetaker", "en")
+        bots.start("https://meet.jit.si/Our_Call-7", "Actionmic Notetaker", "en")
         try:
             bots.start("room2", "Bot")
             raise AssertionError("started a second bot")
@@ -562,7 +562,7 @@ print('Leaving: stopped from the app.')
 
 def upload(port, name, data=b"ID3fake", headers=None):
     q = urllib.parse.urlencode({"name": name, "lang": "en"})
-    h = headers or {"X-Automeet": "1", "Content-Type": "application/octet-stream"}
+    h = headers or {"X-Actionmic": "1", "Content-Type": "application/octet-stream"}
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/upload?{q}", data=data, headers=h)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:

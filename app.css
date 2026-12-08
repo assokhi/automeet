@@ -1,4 +1,4 @@
-/* automeet app. Apple-style: system font, light first with a first-class dark mode, inset grouped cards on a grey
+/* actionmic app. Apple-style: system font, light first with a first-class dark mode, inset grouped cards on a grey
    canvas, segmented tabs, translucent sidebar. No web fonts or external assets (CSP, offline): glyphs are inline SVG
    data URIs used as masks, so they take the color of their element. */
 :root {

@@ -179,7 +179,7 @@ def context(meetings, budget):
 def answer(question, dir):
     """{"answer", "citations": [{"meeting", "time", "quote"}], "model"} from the meeting files. Raises NotesError."""
     if not (question or "").strip():
-        raise notes.NotesError('no question. Usage: python automeet.py ask "what did Asha promise?"')
+        raise notes.NotesError('no question. Usage: python actionmic.py ask "what did Asha promise?"')
     meetings = load_meetings(dir)
     if not meetings:
         raise notes.NotesError(f"no meetings in {dir} yet")

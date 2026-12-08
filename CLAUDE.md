@@ -1,4 +1,4 @@
-# automeet
+# actionmic
 
 A Recall.ai-style meeting notetaker that runs only on this laptop: a bot joins a Jitsi Meet room (meet.jit.si) as
 a guest, transcribes each participant's audio offline with Whisper (real names), and writes AI notes with a free
@@ -8,10 +8,10 @@ LLM API. Prototype, no server. (Google Meet was tried and dropped: see PLAN.md.)
 risks and decision log. After finishing work, update its Status table, phase checkboxes and decision log.
 
 ## Commands
-- Tests: `.venv\Scripts\python test_automeet.py` (no network, audio or browser needed). Run before every commit.
+- Tests: `.venv\Scripts\python test_actionmic.py` (no network, audio or browser needed). Run before every commit.
 - Setup: `python -m venv .venv` then `.venv\Scripts\pip install -r requirements.txt`
-- Local audio recorder (existing): `.venv\Scripts\python automeet.py`
-- App (UI for everything): `.venv\Scripts\python automeet.py app` (or `Automeet.bat`; `--no-window` = server only)
+- Local audio recorder (existing): `.venv\Scripts\python actionmic.py`
+- App (UI for everything): `.venv\Scripts\python actionmic.py app` (or `Actionmic.bat`; `--no-window` = server only)
 
 ## Rules
 - Windows 11, PowerShell, Python 3.12 in `.venv`. Bot uses the installed Google Chrome (`channel="chrome"`).

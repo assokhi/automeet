@@ -1,4 +1,4 @@
-# automeet: build plan
+# actionmic: build plan
 
 > **Source of truth for this project.** Every Claude session and agent reads this before working.
 > Update the **Status** table and the phase checkboxes when you finish something; add to the
@@ -10,10 +10,10 @@ A **Recall.ai-style meeting notetaker that runs entirely on my laptop**. Prototy
 Platform: **Jitsi Meet** (meet.jit.si), free and open source, and it lets an automated guest join.
 
 ```
-python automeet.py join https://meet.jit.si/OurFridayCall
+python actionmic.py join https://meet.jit.si/OurFridayCall
 ```
 
-1. A bot opens its own Chrome window and joins the Jitsi room **as a guest** ("Automeet Notetaker"), muted, camera
+1. A bot opens its own Chrome window and joins the Jitsi room **as a guest** ("Actionmic Notetaker"), muted, camera
    off. If the room has a lobby, I admit it like any other guest.
 2. It records **each participant's audio separately** inside the page, so every line has the **speaker's real
    name**, and transcribes it **offline** with the Whisper model the project already uses. Lines go to
@@ -45,28 +45,28 @@ Do phases in order. Each phase ends with its **Done when** checks passing and a 
 
 ```mermaid
 flowchart LR
-  U[me: python automeet.py join URL] --> B[meetbot.py<br/>Playwright + installed Chrome<br/>guest join to meet.jit.si]
-  B -->|audio.js: one recorder per remote participant<br/>16 kHz PCM + display name| S[automeet.Source per speaker<br/>cut at pauses]
+  U[me: python actionmic.py join URL] --> B[meetbot.py<br/>Playwright + installed Chrome<br/>guest join to meet.jit.si]
+  B -->|audio.js: one recorder per remote participant<br/>16 kHz PCM + display name| S[actionmic.Source per speaker<br/>cut at pauses]
   S --> W[Whisper, offline<br/>existing transcribe_worker]
   W -->|append line by line| T[(meetings/date.md<br/>transcript)]
   T --> N[notes.py<br/>free LLM API]
   N -->|## Notes above transcript| T
-  R[automeet.py record<br/>existing mic+speaker+Whisper] -. fallback .-> S
+  R[actionmic.py record<br/>existing mic+speaker+Whisper] -. fallback .-> S
 ```
 
 Files (keep it to these; add a file only when a phase says so):
 
 | File | Role |
 |---|---|
-| `automeet.py` | CLI: `record` (local mic+speakers), `join <url>`, `transcribe <file>`, `notes [file]`; audio chunking (`Source`, `split`) and Whisper worker |
+| `actionmic.py` | CLI: `record` (local mic+speakers), `join <url>`, `transcribe <file>`, `notes [file]`; audio chunking (`Source`, `split`) and Whisper worker |
 | `meetbot.py` | Playwright bot: launch Chrome, join Jitsi as a guest, track call state, leave |
 | `audio.js` | (Phase 3) Injected into the Jitsi page: taps each remote audio track, sends PCM + name to Python |
 | `library.py` | (Phase 5) `serve`: meeting library page on 127.0.0.1:8765; `ask`: questions answered from past meetings |
 | `notes.py` | Transcript to notes via an OpenAI-compatible chat API (stdlib `urllib`, no SDK) |
 | `app.py` | (App) `app`: local server on 127.0.0.1:8765 + JSON API; runs one bot process, schedule, notes, ask |
 | `app.html`, `app.js`, `app.css` | (App) The app's single page: vanilla JS, no framework, works offline |
-| `Automeet.bat` | (App) Double-click launcher for `automeet.py app` |
-| `test_automeet.py` | All tests: `.venv\Scripts\python test_automeet.py` (no network, audio or browser) |
+| `Actionmic.bat` | (App) Double-click launcher for `actionmic.py app` |
+| `test_actionmic.py` | All tests: `.venv\Scripts\python test_actionmic.py` (no network, audio or browser) |
 | `.env` (gitignored) / `.env.example` | API keys and provider choice |
 
 Rule: all logic worth testing lives in **Python** (state classification, chunking, rendering). `audio.js` only
@@ -95,7 +95,7 @@ All three usable options speak the OpenAI `/chat/completions` format, so one sma
 - **Live probe (2026-12-02):** the Playwright-driven Chrome **is let in** (no bot check like Google Meet). Before a
   moderator arrives it shows "The conference has not yet started because no moderators have yet arrived".
 - **Config from the link:** Jitsi reads settings after `#` in the URL. The probe confirmed these work on
-  meet.jit.si: `userInfo.displayName="Automeet Notetaker"`, `config.prejoinConfig.enabled=false` (skip the
+  meet.jit.si: `userInfo.displayName="Actionmic Notetaker"`, `config.prejoinConfig.enabled=false` (skip the
   device screen), `config.startWithAudioMuted=true`, `config.startWithVideoMuted=true`. No button clicking.
 - **Page API:** Jitsi's web app exposes a global `APP` (e.g. `APP.conference.isJoined()`, participants and media
   tracks in `APP.store`). It's open source, so these are readable, and far steadier than Meet's obfuscated DOM.
@@ -118,7 +118,7 @@ left were a signed-in bot account or a caption-reading extension; I chose to swi
 - [x] `PLAN.md` (this file) and `CLAUDE.md` pointing here.
 
 ### Phase 1: Notes engine (done)
-`python automeet.py notes [file]` puts a `## Notes` section above the transcript (rerun replaces it). Notes are
+`python actionmic.py notes [file]` puts a `## Notes` section above the transcript (rerun replaces it). Notes are
 also written automatically after `record`.
 
 - [x] `notes.py`: one stdlib `urllib` client for Gemini, Groq and OpenRouter. JSON notes (`title`, `summary`,
@@ -132,7 +132,7 @@ also written automatically after `record`.
 - [ ] Groq not tried live (no key yet); its split-into-parts path is covered by tests only.
 
 ### Phase 2: Bot joins a Jitsi room as a guest
-Goal: `python automeet.py join https://meet.jit.si/<room>` puts "Automeet Notetaker" in the room until it ends,
+Goal: `python actionmic.py join https://meet.jit.si/<room>` puts "Actionmic Notetaker" in the room until it ends,
 the bot is removed, or Ctrl+C.
 
 1. [x] Playwright 1.65.2 installed; Smart App Control allows its driver; it drives installed Chrome 158.
@@ -152,7 +152,7 @@ the bot is removed, or Ctrl+C.
 
 Result (2026-12-02), room `AutomeetTest4821`, me as moderator in Edge:
 - [x] `meetbot.py` rewritten for Jitsi; `jitsi_url` and `classify` tested (11/11 pass).
-- [x] Join, no lobby: `loading → in_call` in ~10 s. Seen in my window: "Automeet Notetaker", muted, no video.
+- [x] Join, no lobby: `loading → in_call` in ~10 s. Seen in my window: "Actionmic Notetaker", muted, no video.
 - [x] Kick: `in_call → refused`; bot's Chrome closed; exit code 1.
 - [x] Lobby on: `loading → lobby`, waited, then `in_call` the moment I clicked Admit.
 - [ ] Not tested live: Ctrl+C in a terminal, and "End meeting for all" (the `ended` path). The `ended` and URL-change
@@ -167,7 +167,7 @@ Goal: during the call, lines like `[03:12] **Rahul:** let's meet Friday at 6` ap
    16000})` → `MediaStreamSource` → `AudioWorklet` that converts to 16-bit PCM → every ~0.5 s call
    `window.onAudio(participantId, name, base64pcm)` (exposed from Python with `page.expose_function`). Names come
    from Jitsi's participant list, re-read on every send so renames work.
-2. Python: one `automeet.Source(name, {"maxInputChannels": 1, "defaultSampleRate": 16000})` per participant; feed it
+2. Python: one `actionmic.Source(name, {"maxInputChannels": 1, "defaultSampleRate": 16000})` per participant; feed it
    via its existing `callback`. The existing cut loop + `transcribe_worker` do the rest: phrases cut at pauses,
    silence dropped, Whisper offline, line written and flushed immediately.
 3. My own speech: I'm also a remote participant to the bot, so I'm transcribed with my Jitsi name. No local mic
@@ -216,25 +216,25 @@ no-audio warning). Header has the room link; participant names come from the tra
 
 ### Phase 5: Make it impressive (pick in this order; stop when it's good enough)
 1. **Live notes:** every 5 min a rolling "so far" summary in the file (one LLM call on new lines; skip if no key).
-2. [x] **Meeting library page:** `python automeet.py serve` (stdlib `http.server`) on `localhost:8765`: meetings with
+2. [x] **Meeting library page:** `python actionmic.py serve` (stdlib `http.server`) on `localhost:8765`: meetings with
    date, participants, summary, and action items across all meetings. One HTML page, no framework.
    Result: `library.py`, stdlib only; 127.0.0.1 only, Host checked, all meeting text escaped, names validated; live fetch OK.
-3. [x] **Ask your meetings:** `python automeet.py ask "what did Rahul promise?"` answers from transcripts + notes with
+3. [x] **Ask your meetings:** `python actionmic.py ask "what did Rahul promise?"` answers from transcripts + notes with
    date and timestamp citations (Gemini's large context; no vector database).
    Result: whole meetings newest first up to the provider budget, notes' model fallback; tested with a fake LLM only.
 4. **Speaking-time stats** per person (free from per-participant audio).
 
 ### App: one window that manages everything (done)
-`Automeet.bat` or `python automeet.py app`: Chrome `--app` window on http://127.0.0.1:8765 (own profile `.app-profile/`).
+`Actionmic.bat` or `python actionmic.py app`: Chrome `--app` window on http://127.0.0.1:8765 (own profile `.app-profile/`).
 
 - [x] `meetbot.join(stop_file=...)` / `join --stop-file F`: the bot leaves like Ctrl+C when F appears (Windows can't
   send Ctrl+C to a child), so the transcript tail and notes are still written.
 - [x] `library.answer()` returns `{answer, citations, model}`; `ask` is the printing wrapper (CLI unchanged).
-- [x] `app.py` (stdlib): BotManager runs `automeet.py join` as a child (no console window), log in
+- [x] `app.py` (stdlib): BotManager runs `actionmic.py join` as a child (no console window), log in
   `meetings/.bots/<time>.log`, state parsed from that log (`starting|waiting_moderator|lobby|in_call|leaving|done|failed`).
   Stop = stop file; terminated only if the bot hasn't picked the file up 20 s later. Scheduler in
   `meetings/.schedule.json` (skips if a bot runs, or if the app was closed at that time). JSON API under `/api`.
-- [x] Security: 127.0.0.1 only, Host check, strict CSP, every POST needs `X-Automeet: 1` + JSON (403 otherwise),
+- [x] Security: 127.0.0.1 only, Host check, strict CSP, every POST needs `X-Actionmic: 1` + JSON (403 otherwise),
   16 KB body cap, file names checked against the meeting list, key values never sent (only "set or not").
   `/api/notes` refused (409) for the meeting a bot is still writing. UI sets meeting text with textContent only.
 - [x] UI: library sidebar with search and live badge; status pill; Send/schedule, Live (transcript, talk time, log,
@@ -244,7 +244,7 @@ no-audio warning). Header has the room link; participant names come from the tra
   scheduler with a fake clock, 409 on live notes, `--stop-file`).
 - [x] End to end with a fake bot and made-up meetings (no Jitsi): `starting → lobby → in_call → leaving → done`,
   exit 0, stop file consumed, live notes request 409. Checked in a browser: no console errors, no overflow at 375 px.
-- [ ] Not tried: a real Jitsi call driven from the app, `Automeet.bat` from a fresh double-click, a real Ask answer.
+- [ ] Not tried: a real Jitsi call driven from the app, `Actionmic.bat` from a fresh double-click, a real Ask answer.
 
 ### Phase 6: Polish and demo
 - Rewrite README: what it is, a 30-second GIF, setup in 4 commands, the architecture diagram, limits, privacy, consent.
@@ -263,20 +263,20 @@ Result (2026-12-02):
 
 ### Phase 7: Other platforms and recordings (done 2026-12-08)
 Bots can't join Google Meet (bot check), and Zoom/Teams bots need an SDK app or a signed-in account. Round-about way:
-the meeting runs in the user's own app, and automeet listens on the laptop or reads the recording afterwards.
+the meeting runs in the user's own app, and actionmic listens on the laptop or reads the recording afterwards.
 
-- [x] **Record this computer** (app card, `POST /api/record`): runs the existing `automeet.py record --stop-file F`
+- [x] **Record this computer** (app card, `POST /api/record`): runs the existing `actionmic.py record --stop-file F`
   as the app's one job. Mic = "You", WASAPI loopback of the speakers = "Others". `record` now honours the stop file,
   prints `Transcribing to` and an `[in_call]` line, so the app's live view and log parsing work unchanged.
-- [x] **Upload a recording** (app card, `POST /api/upload?name=&lang=`, raw bytes, `X-Automeet: 1` +
+- [x] **Upload a recording** (app card, `POST /api/upload?name=&lang=`, raw bytes, `X-Actionmic: 1` +
   `application/octet-stream`, 4 GB cap, streamed to `meetings/.uploads/<time><ext>`, extension allow-list; the user's
-  file name is only a label and never reaches a command line). Runs `automeet.py transcribe FILE --stop-file F`;
+  file name is only a label and never reaches a command line). Runs `actionmic.py transcribe FILE --stop-file F`;
   the app's copy is deleted when the job ends.
 - [x] `transcribe`: ffmpeg (already on this laptop; winget) decodes any audio/video to 16 kHz mono; `split()` cuts it
   offline with the same rules as `Source` (pause past 4 s, cap 15 s, ≥ 0.3 s voice), each chunk starting at its first
   voice, so timestamps are positions in the recording. Fed to the existing Whisper worker one part at a time, so Stop
   keeps what's done and still writes notes. One mixed track: every line is "Speaker".
-- [x] `stop_requested` moved from `meetbot.py` to `automeet.py`, shared by join, record and transcribe.
+- [x] `stop_requested` moved from `meetbot.py` to `actionmic.py`, shared by join, record and transcribe.
 - [x] Tests: 29 pass (`split` timings, ffmpeg decode incl. a `-`-named file and junk, upload CSRF/type/size/busy,
   streamed 3 MB upload, cleanup, record start/stop, command lines).
 - [x] Live: made-up 2-voice TTS clip as m4a via CLI: 3 lines, timestamps 00:03/00:06/00:10, notes written (Gemini
@@ -286,7 +286,7 @@ the meeting runs in the user's own app, and automeet listens on the laptop or re
   the browser's exact request: junk `.mp3` and a video with no audio fail with a clear `[error]`; an mp4 with speech
   and an accented name gives 3 lines at 00:03/00:06/00:10; Stop mid-way through a 3 min file finishes in 1.6 s with
   the partial transcript; a second upload or a record while busy gets 409 and leaves no file; an upload cut off
-  mid-body leaves no file and the server keeps going; a foreign Host or a missing `X-Automeet` gets 403; `.uploads`
+  mid-body leaves no file and the server keeps going; a foreign Host or a missing `X-Actionmic` gets 403; `.uploads`
   empty after every job. **Record this computer** clicked in the app with TTS on the speakers: both sentences word
   for word as "Others", Stop → done, exit 0, in 1 s.
 - [x] Bugs found by review/QA and fixed: two uploads in the same second shared a file name (the loser's cleanup
@@ -353,7 +353,7 @@ Jitsi server would also remove the moderator-login step.
 | Privacy | Friends' talk goes to the LLM provider for notes | Tell friends; Groq for sensitive calls; documented in README |
 
 ## Conventions
-- Tests: `.venv\Scripts\python test_automeet.py`, which must pass before every commit.
+- Tests: `.venv\Scripts\python test_actionmic.py`, which must pass before every commit.
 - Python 3.12, venv in `.venv`. Dependencies: numpy, onnx-asr, PyAudioWPatch, playwright. New ones need a reason
   in the decision log.
 - Secrets only in `.env` (gitignored). `meetings/` and `.bot-profile/` are gitignored.

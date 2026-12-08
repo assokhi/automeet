@@ -2,9 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "automeet-app",
+      "name": "actionmic-app",
       "runtimeExecutable": ".venv\\Scripts\\python.exe",
-      "runtimeArgs": ["automeet.py", "app", "--no-window"],
+      "runtimeArgs": ["actionmic.py", "app", "--no-window"],
       "port": 8765
     }
   ]
