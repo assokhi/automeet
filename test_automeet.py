@@ -512,6 +512,10 @@ def test_split():
     assert [len(a) / 16000 for _, a in chunks] == [5.6, 14.6, 6.0]
     assert am.split(np.zeros(16000 * 30, np.float32)) == [] and am.split(np.zeros(0, np.float32)) == []
     assert len(am.split(sec(1.05, 1).astype(np.float32))[0][1]) == 16800       # the part-frame at the end is kept
+    faint = (np.concatenate([sec(3, 0), sec(5, 1), sec(3, 0)]) * 0.05).astype(np.float32)  # RMS ~116, under 300
+    assert [t for t, _ in am.split(faint)] == [3.0]                             # a quiet recording still has speech
+    hiss = np.random.default_rng(1).normal(0, 60 / 32768, 16000 * 60).astype(np.float32)  # a minute of room noise
+    assert am.split(hiss) == []                                                # ...but noise alone isn't speech
 
 
 def test_decode():
@@ -601,7 +605,8 @@ def test_cluster():
     voices = rng.normal(size=(3, 256))                                   # three made-up "people"
     who = [2, 0, 2, 1, 0, 0, 2, 1]
     embs = voices[who] + rng.normal(scale=0.3, size=(len(who), 256))     # each part = its person + noise
-    assert am.cluster(embs) == [1, 2, 1, 3, 2, 2, 1, 3]                  # numbered in order of first appearance
+    assert am.cluster(embs) == [1, 2, 1, 3, 2, 2, 1, 3]                  # most parts first; ties by first appearance
+    assert am.cluster(embs, weights=[1, 1, 1, 9, 1, 1, 1, 9]) == [2, 3, 2, 1, 3, 3, 2, 1]   # most speech = Speaker 1
     assert am.cluster(embs, threshold=1.1) == list(range(1, 9))          # nothing is that similar: all apart
     assert am.cluster(embs, threshold=-1.1) == [1] * 8                   # everything merges
     assert am.cluster(np.zeros((0, 256))) == [] and am.cluster(embs[:1]) == [1]

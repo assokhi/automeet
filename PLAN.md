@@ -308,7 +308,21 @@ the meeting runs in the user's own app, and automeet listens on the laptop or re
     0.16-0.23 different; all 7 lines labelled right; upload to done in 12 s; voices step 4.1 s incl. model load,
     offline once cached. In the app: Rename → transcript, header, sidebar, talk card updated; bad name shows the
     error; Cancel restores; no overflow at 375 px. Tests: 31 pass (`cluster`, rename incl. merge/regex/409/CSRF).
-  - Not tried: real human voices (closer than TTS voices; `SAME_VOICE` is the knob), a 1 h file's speed.
+  - **Real recording (2026-12-08):** AMI meeting ES2004a (CC BY 4.0, 17.5 min, 4 real people, ground truth from
+    pyannote's AMI-diarization-setup RTTM), scored by speech time per part:
+    - `SAME_VOICE = 0.5` (from TTS) found **28 speakers**, 67% right. Real voices are far less self-similar than
+      TTS. Sweep: 0.2-0.25 → 5 speakers, 76%; 0.35 → 11; 0.6 → 46. **Now 0.25** (TTS pair still apart: 0.16-0.23).
+    - Bug: `SILENCE_RMS = 300` (live-mic value) kept only **69%** of this quieter file's speech out of transcription.
+      `split()` now sets "voice" per file: max(3 × 10th-pct level, 0.2 × 90th-pct), clipped to [50, 300] → **91%**
+      (AMI 140, TTS 300, 95%-silent file 175, digital silence 50 = nothing). Tested on a faint tone and on hiss.
+    - Ceiling: one label per 4-15 s part caps this meeting at 78% (people trade turns inside a part); shorter parts
+      (1-8 s) raise the ceiling to 81-82% but noisier embeddings keep accuracy at 76-78%, and Whisper prefers long
+      parts, so parts stay 4-15 s. Folding small clusters into big ones changed nothing (dropped).
+    - Result: 5 found; 4 map to the 4 people (83/69/78/75% of each found speaker's time is that person), the 5th
+      is a 9 s scrap. Speakers are now numbered by speech time (Speaker 1 talks most; the scrap is last), since
+      numbering by first appearance opened the transcript with "Speaker 2". App upload → done in **90 s** for
+      17.5 min (147 lines). Downloaded files and test meetings deleted.
+  - Not tried: a second real meeting (one meeting calibrated the threshold), a 1 h file.
 
 ## Later (not now): hosting
 Not needed for this prototype. The bot needs a full Chrome, ~1–2 GB RAM per meeting, so an AWS free-tier

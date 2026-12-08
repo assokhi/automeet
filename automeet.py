@@ -27,8 +27,9 @@ PAUSE = 0.6                        # seconds of quiet that count as a pause
 MIN_SPEECH = 0.3                   # seconds above SILENCE_RMS a chunk needs before Whisper sees it (noise spikes don't count)
 MAX_CHARS_PER_SEC = 25             # people say ~15 chars/s; much more means Whisper is looping
 VOICE_MODEL = "Wespeaker/wespeaker-voxceleb-resnet34-LM"  # 26 MB ONNX voice-embedding model, run by onnx-asr
-SAME_VOICE = 0.5                   # cosine similarity above which two parts are one person. Calibration knob: TTS
-                                   # voices score 0.74-0.92 same / 0.16-0.23 different; lower it if one person splits
+SAME_VOICE = 0.25                  # cosine similarity above which parts are one person. Calibration knob: on a real
+                                   # 4-person meeting (AMI ES2004a) 0.5 found 28 people, 0.25 found 5 (76% of speech
+                                   # time right); two TTS voices score 0.16-0.23 apart. Raise it if two people merge.
 OUT_DIR = Path(__file__).parent / "meetings"
 # Whisper's stock hallucinations on silence/noise (learned from video subtitles). Only dropped when the whole
 # line is short, so a real sentence that happens to contain one survives.
@@ -201,7 +202,11 @@ def split(audio: np.ndarray):
     f = RATE // 10  # 0.1 s frames
     n = len(audio) // f
     frames = audio[:n * f].reshape(n, f)  # a view: einsum squares and sums without copying hours of audio
-    loud = np.sqrt(np.einsum("ij,ij->i", frames, frames) / f) * 32768 >= SILENCE_RMS
+    level = np.sqrt(np.einsum("ij,ij->i", frames, frames) / f) * 32768
+    # A recording is often far quieter than a live mic (AMI: 300 kept only 69% of the speech, this 91%), so voice is
+    # what's loud for this file: well above its noise floor, or a fifth of its loud level, within [50, SILENCE_RMS].
+    quiet = np.clip(max(3 * np.percentile(level, 10), 0.2 * np.percentile(level, 90)), 50, SILENCE_RMS) if n else 0
+    loud = level >= quiet
     cuts, start, quiet = [], 0, 0
     for i in range(n):
         quiet = 0 if loud[i] else quiet + 1
@@ -218,9 +223,9 @@ def split(audio: np.ndarray):
     return out
 
 
-def cluster(embs, threshold=SAME_VOICE) -> list[int]:
+def cluster(embs, threshold=SAME_VOICE, weights=None) -> list[int]:
     """Average-linkage clustering of voice embeddings on cosine similarity. Returns a speaker number (1, 2, ...)
-    per row, numbered in order of first appearance."""
+    per row: 1 has the most weight (e.g. seconds of speech), ties in order of first appearance."""
     if len(embs) == 0:
         return []
     e = np.asarray(embs, np.float64)
@@ -237,8 +242,13 @@ def cluster(embs, threshold=SAME_VOICE) -> list[int]:
         sim[j], sim[:, j] = -np.inf, -np.inf
         size[i] += size[j]
         group[group == j] = i
-    order = {}
-    return [order.setdefault(g, len(order) + 1) for g in group]
+    w = np.ones(len(e)) if weights is None else np.asarray(weights, np.float64)
+    first = {}
+    for g in group:
+        first.setdefault(g, len(first))
+    total = {g: w[group == g].sum() for g in first}
+    rank = {g: n for n, g in enumerate(sorted(first, key=lambda g: (-total[g], first[g])), 1)}
+    return [rank[g] for g in group]
 
 
 def voices(chunks) -> list[str]:
@@ -249,7 +259,9 @@ def voices(chunks) -> list[str]:
 
     print("Telling voices apart (first run downloads a 26 MB voice model)...")
     se = Manager().create_se(VOICE_MODEL)
-    return [f"Speaker {n}" for n in cluster(np.stack([se.embedding(a) for _, a in chunks]))]
+    # Numbered by speech time: Speaker 1 talks most, and a stray scrap of noise ends up last, not first.
+    ids = cluster(np.stack([se.embedding(a) for _, a in chunks]), weights=[len(a) for _, a in chunks])
+    return [f"Speaker {n}" for n in ids]
 
 
 def transcribe_file(file, model_name, lang, stop_file=None):

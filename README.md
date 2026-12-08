@@ -93,7 +93,8 @@ See [examples/](examples/) for what a finished meeting file looks like (a made-u
   of scope; see [PLAN.md](PLAN.md) for the history. For Meet, Zoom or Teams use **Record this computer** or upload
   the recording. Those give "You"/"Others" or "Speaker 1, 2..." until you rename them, not names from the call.
 - Telling voices apart works per phrase: two people talking in one breath go to one of them, and similar voices can
-  merge (or one voice split); Rename fixes both.
+  merge (or one voice split); Rename fixes both. On a real 4-person test meeting it found the 4 people plus one
+  short scrap, with about 3/4 of the speech time on the right person. Speaker 1 is whoever talks most.
 - **One bot at a time.** If you close the app while a bot is in a call, the bot keeps going until the call ends.
 - Jitsi starts guests muted, and someone who never unmutes is never transcribed.
 - Whisper can mishear words, and on noise it sometimes invents text. Known stock phrases, repetition loops and
