@@ -537,6 +537,14 @@ def test_decode():
                 raise AssertionError("decoded junk")
             except SystemExit as e:
                 assert str(e).startswith("[error]")
+        with wave.open(str(Path(d) / "quiet.wav"), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes(bytes(16000 * 2 * 20))                                  # 20 s of silence
+        try:
+            am.transcribe_file(Path(d) / "quiet.wav", "no-model-needed", "en")
+            raise AssertionError("transcribed silence")
+        except SystemExit as e:                                                    # fails before loading Whisper
+            assert str(e).startswith("[error] No speech found")
 
 
 FAKE_JOB = """import os, sys, time
@@ -570,7 +578,7 @@ def test_app_upload_and_record():
         with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
             assert upload(port, "call.mp3", headers=GOOD)[0] == 403                    # JSON type: not an upload
             assert upload(port, "call.mp3", headers={"Content-Type": "application/octet-stream"})[0] == 403
-            assert upload(port, "notes.exe")[0] == 400 and upload(port, "call.mp3", b"")[0] == 413
+            assert upload(port, "notes.exe")[0] == 400 and upload(port, "call.mp3", b"") == (400, '{"error": "that file is empty"}')
             assert not seen
             status, _ = upload(port, "..\\..\\Team call.MP3", b"x" * 3_000_000)          # 3 MB, streamed
             assert status == 200

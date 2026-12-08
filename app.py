@@ -141,7 +141,7 @@ class BotManager:
     def _spawn(self, command, cleanup=None, **state):
         with self.lock:
             if self.busy():
-                raise Busy("a notetaker is already running; stop it first")
+                raise Busy("already busy with a notetaker, recording or upload; stop it first")
             logs = self.dir / ".bots"
             logs.mkdir(parents=True, exist_ok=True)
             stamp = f"{datetime.now():%Y-%m-%d_%H%M%S}"
@@ -478,13 +478,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("X-Automeet") != "1" or \
                     self.headers.get("Content-Type", "").split(";")[0].strip() != "application/octet-stream":
                 raise ApiError(403, "forbidden")
-            if not 0 < n <= MAX_UPLOAD:
+            if n <= 0:
+                raise ApiError(400, "that file is empty")
+            if n > MAX_UPLOAD:
                 raise ApiError(413, "the recording must be under 4 GB")
             if ext not in MEDIA:
                 raise ApiError(400, "pick an audio or video file (" + ", ".join(sorted(MEDIA)) + ")")
             lang = check_lang(q.get("lang", [""])[0])
             if bots.busy():  # checked before a long upload; start() checks again
-                raise Busy("a notetaker is already running; stop it first")
+                raise Busy("already busy with a notetaker, recording or upload; stop it first")
         except Exception:
             if 0 < n <= 1 << 20:  # small: read it, or Windows resets the socket and the answer is lost
                 self.rfile.read(n)

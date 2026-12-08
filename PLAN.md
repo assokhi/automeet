@@ -323,6 +323,18 @@ the meeting runs in the user's own app, and automeet listens on the laptop or re
       numbering by first appearance opened the transcript with "Speaker 2". App upload → done in **90 s** for
       17.5 min (147 lines). Downloaded files and test meetings deleted.
   - Not tried: a second real meeting (one meeting calibrated the threshold), a 1 h file.
+- [x] **Browser E2E QA (2026-12-09)**, in real Chrome with the file picker:
+  - Upload OK: two-voice mp3 (7/7 lines and speakers right, notes, rename, merge by renaming to an existing
+    name, regenerate notes uses the new name), same file 24 dB quieter (7/7), 3 min m4a stopped mid-way (26/30
+    parts kept, copy deleted), mp4 with an accented name + auto-detect language. Refused cleanly: no file,
+    .txt, corrupt mp3, video with no audio, a second job while busy, a name with `*`.
+  - Bugs fixed: an empty file said "must be under 4 GB" (now "that file is empty"); a silent file loaded Whisper
+    and left an empty "Untitled meeting" (now fails fast: "No speech found"); the empty live view said
+    "Listening" for uploads and after the end; "a notetaker is already running" for any busy job (now names
+    notetaker, recording or upload); a stale "busy" error stayed on the Record/Upload cards after the job ended.
+  - Record OK: starts, loopback captured as Others, Stop saves, muted mic warned. With other audio playing
+    nonstop (loopback median RMS ~1000 > 300) there are no pauses, so lines are cut every 15 s, mid-sentence.
+    Not tested: "You" with a live voice (the laptop mic sent pure silence).
 
 ## Later (not now): hosting
 Not needed for this prototype. The bot needs a full Chrome, ~1–2 GB RAM per meeting, so an AWS free-tier

@@ -83,6 +83,7 @@ function route(focus) {
     a.dataset.nav === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (m) { if (open.file !== m[1]) $("talk-hint").textContent = ""; openMeeting(m[1], m[2]); }
   else open.file = null;
+  if (view === "home") for (const id of ["record-error", "upload-error"]) $(id).textContent = "";  // not stale "busy"
   if (S) renderLibrary();
   if (view === "live") refreshLive();
   if (focus) $(`${view}-heading`).focus();
@@ -323,8 +324,10 @@ async function refreshLive() {
   try {
     const m = await api(`/api/meeting/${file}`);
     if (drawLines(ol, live, file, m.transcript, true)) $("jump-latest").hidden = false;
-    if (!m.transcript.length && !ol.children.length) {
-      ol.append(el("li", { class: "placeholder" }, el("span"), el("span", { class: "said empty", text: "Listening. Lines appear as people speak." })));
+    if (!m.transcript.length) {
+      const empty = !m.live ? "No one spoke, so there's nothing to transcribe."
+        : S.bot.kind === "upload" ? "Transcribing. Lines appear as each part is done." : "Listening. Lines appear as people speak.";
+      ol.replaceChildren(el("li", { class: "placeholder" }, el("span"), el("span", { class: "said empty", text: empty })));
       live.count = 0;
     } else ol.querySelector(".placeholder")?.remove();
     once("liveTalk", m.talk, t => renderTalk($("live-talk"), t));
@@ -509,7 +512,7 @@ async function startJob(ev, button, error, send) {
   $(error).textContent = "";
   b.disabled = true;
   try {
-    if (S && BUSY.includes(S.bot.status)) throw new Error("A notetaker is already running; stop it first.");
+    if (S && BUSY.includes(S.bot.status)) throw new Error("Already busy with a notetaker, recording or upload; stop it first.");
     await send(b);
     location.hash = "#/live";
   } catch (e) {

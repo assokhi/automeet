@@ -269,9 +269,12 @@ def transcribe_file(file, model_name, lang, stop_file=None):
     lines say "Speaker 1", "Speaker 2"...; the app renames them to real names."""
     audio = decode(file)  # before loading the model: a bad file fails fast
     chunks = split(audio)
+    if not chunks:  # don't load Whisper or save an empty meeting
+        raise SystemExit(f"[error] No speech found in this recording ({len(audio) / RATE / 60:.1f} min): it's silent "
+                         "or too quiet.")
     print(f"  [in_call] {len(audio) / RATE / 60:.1f} min of audio, {len(chunks)} parts with speech.")
     try:
-        who = voices(chunks) if chunks else []
+        who = voices(chunks)
         print(f"Found {len(set(who))} voice(s).")
     except Exception as e:  # offline or a failed download: still transcribe, just without telling voices apart
         print(f"[warn] Could not tell voices apart, every line is 'Speaker': {e}")
