@@ -325,6 +325,35 @@ def state(srv):
             "meetings": ms}
 
 
+SPEAKER = re.compile(r"[^*\x00-\x1f\x7f]{1,50}")  # a "**Name:**" line can't hold a "*" or a line break
+
+
+def rename(srv, name, old, new):
+    """Rename a speaker in a meeting's transcript lines ("Speaker 2" -> "Asha"). Renaming to a name already there
+    merges the two. The notes keep the old name until they're regenerated."""
+    m = find(srv.dir, name)
+    if not (isinstance(old, str) and isinstance(new, str)):
+        raise ApiError(400, "from and to must be text")
+    new = new.strip()
+    if not SPEAKER.fullmatch(new):
+        raise ApiError(400, "a name is 1-50 characters, without * or line breaks")
+    if srv.bots.live_file() == name:
+        raise ApiError(409, "this meeting is still being written; rename once it's done")
+    with srv.lock:
+        if srv.notes_job.get("status") == "running" and srv.notes_job.get("file") == name:
+            raise ApiError(409, "notes are being written for this meeting; try again in a minute")
+        head, sep, body = m["text"].partition("## Transcript")
+        body, n = re.subn(rf"^(\[\d+:\d{{2}}\]\s*\*\*){re.escape(old)}(:\*\*)",
+                          lambda x: x.group(1) + new + x.group(2), body, flags=re.M)
+        if not sep or not n:
+            raise ApiError(404, "no one by that name speaks in this meeting")
+        path = srv.dir / name
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(head + sep + body, encoding="utf-8")
+        os.replace(tmp, path)  # atomic, like notes.write_notes
+    return {"renamed": n}
+
+
 def start_notes(srv, name):
     find(srv.dir, name)
     if srv.bots.live_file() == name:  # write_notes rewrites the whole file and would lose live transcript lines
@@ -369,6 +398,8 @@ def post(srv, path, body):
     if path == "/api/record":
         srv.bots.record(body.get("lang") or "")
         return {"started": True}
+    if path == "/api/rename":
+        return rename(srv, str(body.get("file")), body.get("from"), body.get("to"))
     if path == "/api/stop":
         if not srv.bots.stop():
             raise ApiError(409, "no notetaker is running")

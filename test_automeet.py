@@ -596,12 +596,49 @@ def test_app_upload_and_record():
     assert args.command == "transcribe" and args.file == str(Path("u/1.mp3")) and args.stop_file == "x.stop"
 
 
+def test_cluster():
+    rng = np.random.default_rng(7)
+    voices = rng.normal(size=(3, 256))                                   # three made-up "people"
+    who = [2, 0, 2, 1, 0, 0, 2, 1]
+    embs = voices[who] + rng.normal(scale=0.3, size=(len(who), 256))     # each part = its person + noise
+    assert am.cluster(embs) == [1, 2, 1, 3, 2, 2, 1, 3]                  # numbered in order of first appearance
+    assert am.cluster(embs, threshold=1.1) == list(range(1, 9))          # nothing is that similar: all apart
+    assert am.cluster(embs, threshold=-1.1) == [1] * 8                   # everything merges
+    assert am.cluster(np.zeros((0, 256))) == [] and am.cluster(embs[:1]) == [1]
+
+
+def test_rename():
+    with tempfile.TemporaryDirectory() as d, app_server(fake_library(d)) as (srv, port):
+        before = (Path(d) / A).read_text(encoding="utf-8")
+        status, body = call(port, "/api/rename", {"file": A, "from": "Asha", "to": "  Asha K.  "})
+        assert status == 200 and json.loads(body)["renamed"] == 21
+        after = (Path(d) / A).read_text(encoding="utf-8")
+        assert after.count("**Asha K.:**") == 21 and "- [ ] **Asha:** book the park" in after    # notes untouched
+        assert after.replace("**Asha K.:**", "**Asha:**") == before.replace("- [ ] **Asha:**", "- [ ] **Asha:**")
+        assert {t["speaker"] for t in json.loads(call(port, f"/api/meeting/{A}")[1])["talk"]} == {"Ben", "Asha K."}
+        assert call(port, "/api/rename", {"file": A, "from": "Ben", "to": "Asha K."})[0] == 200    # merge two
+        assert [t["speaker"] for t in json.loads(call(port, f"/api/meeting/{A}")[1])["talk"]] == ["Asha K."]
+        for bad in ("", "  ", "A*B", "two\nlines", "x" * 51, 5):
+            assert call(port, "/api/rename", {"file": A, "from": "Asha K.", "to": bad})[0] == 400, bad
+        assert call(port, "/api/rename", {"file": A, "from": "Asha K", "to": "Z"})[0] == 404       # exact names only
+        assert call(port, "/api/rename", {"file": A, "from": ".*", "to": "Z"})[0] == 404           # not a regex
+        assert call(port, "/api/rename", {"file": "../x.md", "from": "a", "to": "b"})[0] == 404
+        assert call(port, "/api/rename", {"file": A, "from": "Asha K.", "to": "Z"}, headers={})[0] == 403
+        srv.bots.st = app.new_state(status="in_call", transcript=B)
+        assert call(port, "/api/rename", {"file": B, "from": "Chen", "to": "Z"})[0] == 409         # still being written
+        srv.bots.st = app.new_state()
+        assert call(port, "/api/rename", {"file": B, "from": "Chen", "to": "Chen (host)"})[0] == 200
+        assert "[00:04] **Chen (host):** bye" in (Path(d) / B).read_text(encoding="utf-8")
+        assert not list(Path(d).glob("*.tmp"))
+
+
 if __name__ == "__main__":
     for t in (test_resample, test_cut, test_clean, test_load_env, test_chunk, test_render,
               test_bad_json_retries_once, test_map_reduce, test_write_notes_twice, test_jitsi_url, test_classify,
               test_plausible, test_speakers, test_load_meetings, test_library_html, test_library_rejects_bad_paths,
               test_library_server, test_ask, test_app_csrf, test_app_bad_files, test_app_hides_key_values,
               test_bot_log_parsing, test_bot_start_stop, test_scheduler, test_notes_refused_while_live,
-              test_stop_file, test_split, test_decode, test_app_upload_and_record):
+              test_stop_file, test_split, test_decode, test_app_upload_and_record,
+              test_cluster, test_rename):
         t()
         print("ok", t.__name__)

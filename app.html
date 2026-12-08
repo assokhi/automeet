@@ -107,7 +107,7 @@
           <form id="upload-form" class="card send" novalidate>
             <h3 class="card-title">Upload a recording</h3>
             <p class="hint">An audio or video file of a meeting, like a Zoom or Meet recording (mp3, m4a, wav, mp4,
-              webm…). It's one mixed track, so lines are marked “Speaker”.</p>
+              webm…). Voices are told apart as “Speaker 1”, “Speaker 2”…; rename them to real names on the meeting.</p>
             <div class="field">
               <label for="upload-file">File</label>
               <input id="upload-file" type="file" accept="audio/*,video/*,.m4a,.mkv,.opus,.amr">
@@ -195,6 +195,7 @@
           <section class="card talk-card" aria-labelledby="talk-heading">
             <h3 id="talk-heading" class="card-title">Talk time</h3>
             <ul id="meeting-talk" class="talk"></ul>
+            <p id="talk-hint" class="hint" aria-live="polite"></p>
           </section>
         </div>
       </section>

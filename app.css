@@ -295,6 +295,12 @@ button:disabled { opacity: .4; cursor: default; }
 .talk .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk .pct { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .talk .empty { font-size: 13px; }
+.talk .row .rename-button { min-height: 28px; padding: 2px 6px; font-size: 13px; margin-left: auto; }
+.rename { display: grid; gap: 8px; }
+.rename-actions { display: flex; gap: 8px; align-items: center; }
+.rename-actions .secondary { min-height: 34px; padding: 6px 14px; }
+.rename .error:empty { display: none; }
+#talk-hint:empty { display: none; }
 .track { height: 6px; background: var(--fill-2); border-radius: 999px; margin-top: 6px; overflow: hidden; }
 .bar { display: block; height: 100%; border-radius: 999px; transition: width 250ms ease; }
 .warn li { font-size: 13px; overflow-wrap: anywhere; }

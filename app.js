@@ -81,7 +81,7 @@ function route(focus) {
   for (const v of ["home", "live", "meeting", "ask"]) $("view-" + v).hidden = v !== view;
   document.querySelectorAll("[data-nav]").forEach(a =>
     a.dataset.nav === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  if (m) openMeeting(m[1], m[2]);
+  if (m) { if (open.file !== m[1]) $("talk-hint").textContent = ""; openMeeting(m[1], m[2]); }
   else open.file = null;
   if (S) renderLibrary();
   if (view === "live") refreshLive();
@@ -227,7 +227,7 @@ function drawLines(ol, holder, file, lines, follow) {
   return !pinned;
 }
 
-function renderTalk(ul, talk) {
+function renderTalk(ul, talk, rename) {
   if (!talk.length) {
     ul.replaceChildren(el("li", { class: "empty small", text: "Shows who spoke how much once people talk." }));
     return;
@@ -236,11 +236,49 @@ function renderTalk(ul, talk) {
     const cls = speakerClass(t.speaker);
     const bar = el("span", { class: `bar ${cls}` });
     bar.style.width = `${Math.max(2, t.share * 100)}%`;
-    return el("li", {},
+    const li = el("li", {},
       el("div", { class: "row" }, el("span", { class: `who ${cls}`, text: t.speaker }),
         el("span", { class: "pct", text: `${Math.round(t.share * 100)}% · ${t.words} words` })),
       el("div", { class: "track", "aria-hidden": "true" }, bar));
+    if (rename) {
+      const btn = el("button", { class: "link-button rename-button", type: "button", text: "Rename",
+                                 "aria-label": `Rename ${t.speaker}` });
+      btn.addEventListener("click", () => renameForm(li, t.speaker));
+      li.firstChild.insertBefore(btn, li.firstChild.lastChild);
+    }
+    return li;
   }));
+}
+
+// "Speaker 2" -> "Asha" in this meeting's transcript. Renaming to a name already there merges the two.
+function renameForm(li, speaker) {
+  const input = el("input", { type: "text", maxlength: "50", "aria-label": `New name for ${speaker}` });
+  input.value = speaker;
+  const err = el("p", { class: "error", role: "alert" });
+  const cancel = el("button", { class: "link-button", type: "button", text: "Cancel" });
+  const form = el("form", { class: "rename" }, input,
+    el("div", { class: "rename-actions" }, el("button", { class: "secondary", type: "submit", text: "Save" }), cancel), err);
+  const redraw = () => { drawn.meetingTalk = null; renderMeeting(open.data); };
+  cancel.addEventListener("click", redraw);
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const to = input.value.trim();
+    if (!to || to === speaker) return redraw();
+    form.querySelectorAll("button").forEach(b => b.disabled = true);
+    try {
+      await api("/api/rename", { file: open.file, from: speaker, to });
+      pad.file = null;                       // same number of lines, new names: draw the transcript again
+      drawn.meetingTalk = null;
+      await loadMeeting();
+      $("talk-hint").textContent = open.data && open.data.notes
+        ? `Renamed to ${to}. Regenerate notes to use the new name there too.` : `Renamed to ${to}.`;
+    } catch (e) {
+      err.textContent = e.message;
+      form.querySelectorAll("button").forEach(b => b.disabled = false);
+    }
+  });
+  li.replaceChildren(form);
+  input.select();
 }
 
 // --- live view
@@ -356,7 +394,7 @@ function renderMeeting(m) {
   applyFilter();
   $("transcript-empty").hidden = m.transcript.length > 0;
   $("transcript-empty").textContent = m.live ? "Listening. Lines appear as people speak." : "This meeting has no transcript lines.";
-  once("meetingTalk", [m.file, m.talk], () => renderTalk($("meeting-talk"), m.talk));
+  once("meetingTalk", [m.file, m.talk, m.live], () => renderTalk($("meeting-talk"), m.talk, !m.live));
 }
 
 function renderNotesButton(m) {

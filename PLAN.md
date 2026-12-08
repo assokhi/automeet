@@ -296,7 +296,19 @@ the meeting runs in the user's own app, and automeet listens on the laptop or re
   were cut mid-word and named the app's copy; a closed window mid-upload printed a traceback; the Stop prompt said
   "leaves the call" for recordings and uploads.
 - Gotcha: the room's mic is "You" even without a call: anyone talking near the laptop is transcribed.
-- [ ] Not done: speaker names in uploads (needs a diarization model, e.g. pyannote: heavy, wants a HF token).
+- [x] **Speaker names for uploads** (2026-12-08): one voice embedding per part with the WeSpeaker ResNet34 ONNX model
+  (`Wespeaker/wespeaker-voxceleb-resnet34-LM`, 26 MB, via onnx-asr 0.12's unexported `Manager().create_se`, so it
+  runs on the same Microsoft-signed onnxruntime: Smart App Control is **On** here and would block sherpa-onnx or
+  torch DLLs). `cluster()`: average-linkage on cosine similarity, `SAME_VOICE = 0.5`, "Speaker 1, 2..." in order
+  of first appearance. Fails soft to "Speaker" (offline before the first download). **Rename** in the meeting's Talk
+  time (`POST /api/rename {file, from, to}`): rewrites only `[mm:ss] **Name:**` lines, atomically; refused while the
+  meeting is being written or its notes are; name 1-50 chars, no `*`/control chars; renaming onto an existing name
+  merges. Notes keep the old name until regenerated (the UI says so).
+  - Live: made-up two-voice TTS meeting (Zira/David, 6 turns, 7 parts): similarities 0.74-0.92 same voice,
+    0.16-0.23 different; all 7 lines labelled right; upload to done in 12 s; voices step 4.1 s incl. model load,
+    offline once cached. In the app: Rename → transcript, header, sidebar, talk card updated; bad name shows the
+    error; Cancel restores; no overflow at 375 px. Tests: 31 pass (`cluster`, rename incl. merge/regex/409/CSRF).
+  - Not tried: real human voices (closer than TTS voices; `SAME_VOICE` is the knob), a 1 h file's speed.
 
 ## Later (not now): hosting
 Not needed for this prototype. The bot needs a full Chrome, ~1–2 GB RAM per meeting, so an AWS free-tier
@@ -346,7 +358,10 @@ Jitsi server would also remove the moderator-login step.
 - 2026-12-08: Google Meet/Zoom/Teams covered without a bot: **record this laptop** (existing `record`, now in the
   app) or **upload the recording**. Uploads decode with **ffmpeg** (an external program, not a pip dependency;
   `winget install Gyan.FFmpeg`) because the browser can't hand the server a decoded file without a 16 KB-capped JSON
-  body, and ffmpeg reads every format Meet/Zoom produce. No diarization: lines are "You"/"Others" or "Speaker".
+  body, and ffmpeg reads every format Meet/Zoom produce.
+- 2026-12-08: Uploads tell voices apart (WeSpeaker embeddings + clustering, no new pip package); real names come from
+  the user renaming "Speaker N" in the app, since audio alone can't know names. Not pyannote/sherpa-onnx: unsigned
+  native code that Smart App Control blocks, and pyannote needs torch and an HF token.
 - 2026-12-05: Hindi test (made-up TTS sentence, `--lang hi`): `whisper-base` gives Urdu script with wrong words;
   `onnx-community/whisper-small` gives Devanagari, mostly right (a few mangled words); `onnx-community/whisper-large-v3-turbo`
   is near exact but a ~3 GB first download. Language Auto gave the same result as `hi` on this clip.

@@ -26,6 +26,9 @@ MIN_CHUNK, MAX_CHUNK = 4.0, 15.0   # seconds: cut on a pause once past MIN, alwa
 PAUSE = 0.6                        # seconds of quiet that count as a pause
 MIN_SPEECH = 0.3                   # seconds above SILENCE_RMS a chunk needs before Whisper sees it (noise spikes don't count)
 MAX_CHARS_PER_SEC = 25             # people say ~15 chars/s; much more means Whisper is looping
+VOICE_MODEL = "Wespeaker/wespeaker-voxceleb-resnet34-LM"  # 26 MB ONNX voice-embedding model, run by onnx-asr
+SAME_VOICE = 0.5                   # cosine similarity above which two parts are one person. Calibration knob: TTS
+                                   # voices score 0.74-0.92 same / 0.16-0.23 different; lower it if one person splits
 OUT_DIR = Path(__file__).parent / "meetings"
 # Whisper's stock hallucinations on silence/noise (learned from video subtitles). Only dropped when the whole
 # line is short, so a real sentence that happens to contain one survives.
@@ -215,18 +218,59 @@ def split(audio: np.ndarray):
     return out
 
 
+def cluster(embs, threshold=SAME_VOICE) -> list[int]:
+    """Average-linkage clustering of voice embeddings on cosine similarity. Returns a speaker number (1, 2, ...)
+    per row, numbered in order of first appearance."""
+    if len(embs) == 0:
+        return []
+    e = np.asarray(embs, np.float64)
+    e = e / np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-9)
+    sim, size, group = e @ e.T, np.ones(len(e)), np.arange(len(e))
+    np.fill_diagonal(sim, -np.inf)
+    while len(e) > 1:
+        i, j = np.unravel_index(np.argmax(sim), sim.shape)
+        if sim[i, j] < threshold:
+            break
+        # merge cluster j into i; the new row is the size-weighted mean (= average linkage)
+        sim[i] = (sim[i] * size[i] + sim[j] * size[j]) / (size[i] + size[j])
+        sim[:, i], sim[i, i] = sim[i], -np.inf
+        sim[j], sim[:, j] = -np.inf, -np.inf
+        size[i] += size[j]
+        group[group == j] = i
+    order = {}
+    return [order.setdefault(g, len(order) + 1) for g in group]
+
+
+def voices(chunks) -> list[str]:
+    """ "Speaker 1", "Speaker 2", ... per chunk, by who it sounds like. One voice embedding per chunk.
+    ponytail: a chunk where two people talk goes to one of them (chunks are cut at pauses, so turns usually split);
+    onnx-asr's pyannote segmentation model could cut at speaker changes if that matters."""
+    from onnx_asr.loader import Manager  # not exported by onnx-asr 0.12 yet; same signed onnxruntime as Whisper
+
+    print("Telling voices apart (first run downloads a 26 MB voice model)...")
+    se = Manager().create_se(VOICE_MODEL)
+    return [f"Speaker {n}" for n in cluster(np.stack([se.embedding(a) for _, a in chunks]))]
+
+
 def transcribe_file(file, model_name, lang, stop_file=None):
-    """Transcribe a recording (any format ffmpeg reads). One mixed track, so every line is "Speaker"."""
+    """Transcribe a recording (any format ffmpeg reads). It's one mixed track, so voices are told apart by sound:
+    lines say "Speaker 1", "Speaker 2"...; the app renames them to real names."""
     audio = decode(file)  # before loading the model: a bad file fails fast
     chunks = split(audio)
     print(f"  [in_call] {len(audio) / RATE / 60:.1f} min of audio, {len(chunks)} parts with speech.")
+    try:
+        who = voices(chunks) if chunks else []
+        print(f"Found {len(set(who))} voice(s).")
+    except Exception as e:  # offline or a failed download: still transcribe, just without telling voices apart
+        print(f"[warn] Could not tell voices apart, every line is 'Speaker': {e}")
+        who = ["Speaker"] * len(chunks)
     q, path, worker = start_transcript(load_asr(model_name), lang, t_start=0)
     print(f"Transcribing to {path}")
     try:
-        for t0, a in chunks:
+        for (t0, a), name in zip(chunks, who):
             if stop_requested(stop_file):
                 break
-            q.put((t0, "Speaker", a))
+            q.put((t0, name, a))
             while q.qsize() > 1:  # feed as Whisper goes, so a stop takes effect within one part
                 time.sleep(0.1)
         else:  # tells the app we're past stopping: a Stop now would kill us mid-notes

@@ -56,12 +56,14 @@ Double-click **`Automeet.bat`** (or run `.venv\Scripts\python automeet.py app`).
   your mic is transcribed as "You" and whatever your speakers play as "Others". Wear headphones, or your mic also
   picks up the others. Press **Stop and save** when the call ends.
 - **Upload a recording:** any audio or video file of a meeting (mp3, m4a, wav, mp4, webm..., up to 4 GB), such as a
-  Zoom or Meet recording. It's one mixed track, so lines are marked "Speaker". The app's copy of the file is deleted
-  once it's transcribed.
+  Zoom or Meet recording. Voices are told apart by how they sound: lines say "Speaker 1", "Speaker 2"... (the first
+  upload downloads a 26 MB voice model). The app's copy of the file is deleted once it's transcribed.
 - **Live:** the transcript as people talk, a color per speaker, talk time per person, and a **Stop** button
   (it still saves the transcript and writes the notes).
 - **Meetings** (left): every meeting, searchable. Each shows its notes as cards (action items you can tick), talk
-  time and the full transcript. **Regenerate notes** is off while a meeting is still being recorded.
+  time and the full transcript. **Rename** a speaker in Talk time to put a real name on "Speaker 2" (or "Others");
+  renaming to a name already there merges the two. **Regenerate notes** is off while a meeting is still being
+  recorded, and picks up new names.
 - **Ask:** a question about past meetings ("what did Kabir promise?"). The answer links to the moment it came from.
 
 ### Command line
@@ -89,7 +91,9 @@ See [examples/](examples/) for what a finished meeting file looks like (a made-u
 
 - **The bot is Jitsi Meet only** (meet.jit.si). Google Meet refuses automated guests, and getting around that is out
   of scope; see [PLAN.md](PLAN.md) for the history. For Meet, Zoom or Teams use **Record this computer** or upload
-  the recording: both give "You"/"Others" or "Speaker" instead of each person's name.
+  the recording. Those give "You"/"Others" or "Speaker 1, 2..." until you rename them, not names from the call.
+- Telling voices apart works per phrase: two people talking in one breath go to one of them, and similar voices can
+  merge (or one voice split); Rename fixes both.
 - **One bot at a time.** If you close the app while a bot is in a call, the bot keeps going until the call ends.
 - Jitsi starts guests muted, and someone who never unmutes is never transcribed.
 - Whisper can mishear words, and on noise it sometimes invents text. Known stock phrases, repetition loops and

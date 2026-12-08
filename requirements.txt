@@ -1,4 +1,4 @@
 numpy
-onnx-asr[cpu,hub]
+onnx-asr[cpu,hub]>=0.12
 PyAudioWPatch
 playwright
